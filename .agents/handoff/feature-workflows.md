@@ -3,7 +3,7 @@
 ---
 session_date: 2026-12-10
 tool: Claude Code
-session_focus: Bioscoopmodus (Home Assistant) merged to main and on the living-room tv; not pushed. Earlier: handoff brought up to date with main at c19418f (2026-12-01).
+session_focus: Bioscoopmodus (Home Assistant) merged to main, pushed, and on the living-room tv. Earlier: handoff brought up to date with main at c19418f (2026-12-01).
 ---
 
 ## TL;DR for the next person
@@ -11,7 +11,7 @@ BUIS runs on two real tvs with Jordy's subscription, as a release build: the liv
 wired, `192.168.68.98` since 2026-12-10; the .77 Deco reservation didn't hold, find it by MAC `d0:65:b3:b1:4c:82`) and the bedroom Google TV Streamer (`192.168.68.100` since 2026-11-25; it keeps
 moving, find it with `adb mdns services` or a scan of port 5555). The bedroom runs a release of `main` at **c19418f**
 (installed 2026-11-25 ~21:15); the living room runs the Bioscoopmodus (f122c5e, 2026-12-10 11:25). versionCode 3 / 0.3.0, DB schema 34. Code: `git@github-personal:jordy-dam/buis.git`
-(private). main is ahead of origin/main by the Bioscoopmodus commits (not pushed). Decisions: `.agents/decisions/`.
+(private). main is pushed and equals origin/main (30b6e50, 2026-12-10). Decisions: `.agents/decisions/`.
 
 ## State
 **Where we are** (all on main, pushed, on both tvs):
@@ -29,7 +29,7 @@ moving, find it with `adb mdns services` or a scan of port 5555). The bedroom ru
 - **2026-11-15:** programme and film info from the guide, player "i" (f689bcf), Back/focus and bar overlap fix (d965df9).
 - **2026-11-25:** catalog sync in quiet moments, only what changed (29c6800); Voor jou: next parts first, fewer
   old films (da2504f); rate afterwards, superleuk, adult out of the history (c19418f).
-- **2026-12-10:** Bioscoopmodus via Home Assistant (f627629 … f122c5e, on the living-room tv only, not pushed):
+- **2026-12-10:** Bioscoopmodus via Home Assistant (f627629 … f122c5e, pushed; on the living-room tv only):
   Instellingen → Bioscoopmodus, HA address + long-lived token (encrypted), lamps picked room first, real speakers
   only, per Films en series / Sport the lights at start and pause and music pausing, sfeerlicht (a led strip that
   goes on during a film, 1/5/10 %), restore via an HA snapshot scene. Decisions in `product.md` (2026-12-10).
