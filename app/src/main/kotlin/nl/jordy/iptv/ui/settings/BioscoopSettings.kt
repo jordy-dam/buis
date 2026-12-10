@@ -54,6 +54,7 @@ import nl.jordy.iptv.data.home.HomeAssistant
 import nl.jordy.iptv.data.home.HomeAssistantLogin
 import nl.jordy.iptv.data.home.HomeDevice
 import nl.jordy.iptv.data.home.MoodSettings
+import nl.jordy.iptv.data.home.PickList
 import nl.jordy.iptv.data.home.WatchMood
 import nl.jordy.iptv.ui.components.ListItemSurface
 import nl.jordy.iptv.ui.components.PrimaryButton
@@ -82,11 +83,11 @@ class BioscoopViewModel @Inject constructor(
     fun remove() = viewModelScope.launch { ha.clear() }
 
     /** The pick list for lights or speakers, straight from HA; an error says why it's empty. */
-    suspend fun devices(speakers: Boolean): Result<List<HomeDevice>> = runCatching { if (speakers) ha.speakers() else ha.lights() }
+    suspend fun devices(list: PickList): Result<List<HomeDevice>> = runCatching { if (list == PickList.SPEAKERS) ha.speakers() else ha.lights() }
 
-    fun toggleDevice(speakers: Boolean, id: String) = viewModelScope.launch { store.toggle(speakers, id) }
-    /** A whole room's lights on or off with one OK. */
-    fun setRoom(ids: Collection<String>, on: Boolean) = viewModelScope.launch { store.setMany(false, ids, on) }
+    fun toggleDevice(list: PickList, id: String) = viewModelScope.launch { store.toggle(list, id) }
+    /** A whole room's lamps on or off with one OK. */
+    fun setRoom(list: PickList, ids: Collection<String>, on: Boolean) = viewModelScope.launch { store.setMany(list, ids, on) }
 
     fun toggleOn(mood: WatchMood) = viewModelScope.launch { store.update(mood) { it.copy(on = !it.on) } }
     fun cycleStart(mood: WatchMood) = viewModelScope.launch { store.update(mood) { it.copy(start = MoodSettings.next(MoodSettings.START_CHOICES, it.start)) } }
@@ -121,7 +122,7 @@ fun BioscoopRows(top: Modifier, vm: BioscoopViewModel) {
     val s by vm.settings.collectAsStateWithLifecycle()
     val test by vm.test.collectAsStateWithLifecycle()
     var editLogin by remember { mutableStateOf(false) }
-    var pick by remember { mutableStateOf<Boolean?>(null) } // true = speakers, false = lights
+    var pick by remember { mutableStateOf<PickList?>(null) }
 
     SettingRow(
         "Home Assistant",
@@ -137,9 +138,9 @@ fun BioscoopRows(top: Modifier, vm: BioscoopViewModel) {
             "BUIS dimt alleen lampen die aan staan, en zet ze daarna terug zoals ze waren.",
             leading = Icons.Filled.Lightbulb,
             value = count(s.lights.size, "lamp", "lampen"),
-            onClick = { pick = false },
+            onClick = { pick = PickList.LIGHTS },
         )
-        SettingRow("Speakers", leading = Icons.Filled.Speaker, value = count(s.speakers.size, "speaker", "speakers"), onClick = { pick = true })
+        SettingRow("Speakers", leading = Icons.Filled.Speaker, value = count(s.speakers.size, "speaker", "speakers"), onClick = { pick = PickList.SPEAKERS })
         WatchMood.entries.forEach { mood ->
             val m = s.of(mood)
             Header(mood.title, if (mood == WatchMood.SPORT) "Live zenders met sport, zoals F1, Viaplay, ESPN of voetbal." else null)
@@ -152,6 +153,13 @@ fun BioscoopRows(top: Modifier, vm: BioscoopViewModel) {
             if (m.on) {
                 SettingRow("Lampen bij start", leading = Icons.Filled.PlayArrow, value = MoodSettings.startLabel(m.start), onClick = { vm.cycleStart(mood) })
                 SettingRow("Lampen bij pauze", leading = Icons.Filled.Pause, value = MoodSettings.pauseLabel(m.pause), onClick = { vm.cyclePause(mood) })
+                if (mood == WatchMood.FILM) SettingRow(
+                    "Sfeerlicht",
+                    "Gaat aan op ${BioscoopSettings.AMBIENT_LEVEL} %, ook als hij uit stond, zoals een ledstrip achter de tv. Daarna weer zoals het was.",
+                    leading = Icons.Filled.Lightbulb,
+                    value = if (s.ambient.isEmpty()) "Geen" else count(s.ambient.size, "lamp", "lampen"),
+                    onClick = { pick = PickList.AMBIENT },
+                )
                 SettingRow("Muziek pauzeren", "Speelt daarna weer verder.", leading = Icons.Filled.MusicNote, toggle = m.music, onClick = { vm.toggleMusic(mood) })
             }
         }
@@ -170,14 +178,22 @@ fun BioscoopRows(top: Modifier, vm: BioscoopViewModel) {
         onRemove = { vm.remove(); editLogin = false },
         onDismiss = { editLogin = false },
     )
-    pick?.let { speakers ->
+    pick?.let { list ->
         DevicePickDialog(
-            title = if (speakers) "Speakers" else "Lampen",
-            load = { vm.devices(speakers) },
-            selected = if (speakers) s.speakers else s.lights,
-            onToggle = { vm.toggleDevice(speakers, it) },
-            // Lights go room first, then the room's lamps.
-            onRoom = if (speakers) null else { ids, on -> vm.setRoom(ids, on) },
+            title = when (list) {
+                PickList.LIGHTS -> "Lampen"
+                PickList.AMBIENT -> "Sfeerlicht"
+                PickList.SPEAKERS -> "Speakers"
+            },
+            load = { vm.devices(list) },
+            selected = when (list) {
+                PickList.LIGHTS -> s.lights
+                PickList.AMBIENT -> s.ambient
+                PickList.SPEAKERS -> s.speakers
+            },
+            onToggle = { vm.toggleDevice(list, it) },
+            // Lamps go room first, then the room's lamps.
+            onRoom = if (list == PickList.SPEAKERS) null else { ids, on -> vm.setRoom(list, ids, on) },
             onDismiss = { pick = null },
         )
     }

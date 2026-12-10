@@ -128,4 +128,73 @@ class BioscoopTest {
         b.stop(player)
         assertEquals(listOf("pause [media_player.woonkamer]", "play [media_player.woonkamer]"), house.calls)
     }
+
+    // Sfeerlicht: the led strip behind the tv goes on for a film even when it was off (Jordy, 2026-12-10).
+    private val withStrip = settings.copy(lights = setOf("light.kast", "light.aap"), ambient = setOf("light.strip"))
+
+    @Test
+    fun `sfeerlicht goes on for a film even when it was off, and off again afterwards`() = runTest {
+        house.states = house.states + ("light.strip" to "off")
+        val b = Bioscoop(house)
+        b.start(player, WatchMood.FILM, withStrip)
+        b.stop(player)
+        assertEquals(
+            listOf(
+                // In the snapshot while off, so the restore switches it off again.
+                "snapshot [light.kast, light.strip]",
+                "lights [light.kast] 0",
+                "lights [light.strip] 10",
+                "pause [media_player.woonkamer]",
+                "restore",
+                "play [media_player.woonkamer]",
+            ),
+            house.calls,
+        )
+    }
+
+    @Test
+    fun `a pause back to how it was turns sfeerlicht off, going on turns it on again`() = runTest {
+        house.states = house.states + ("light.strip" to "off")
+        val b = Bioscoop(house)
+        b.start(player, WatchMood.FILM, withStrip)
+        house.calls.clear()
+        b.pause(player)
+        b.resume(player)
+        assertEquals(listOf("restore", "lights [light.kast] 0", "lights [light.strip] 10"), house.calls)
+    }
+
+    @Test
+    fun `a pause to a level leaves sfeerlicht on`() = runTest {
+        val b = Bioscoop(house)
+        b.start(player, WatchMood.FILM, withStrip.copy(film = withStrip.film.copy(pause = 25)))
+        house.calls.clear()
+        b.pause(player)
+        b.resume(player)
+        assertEquals(listOf("lights [light.kast] 25", "lights [light.kast] 0"), house.calls)
+    }
+
+    @Test
+    fun `sfeerlicht is for films, sport leaves it alone`() = runTest {
+        house.states = house.states + ("light.strip" to "off")
+        val b = Bioscoop(house)
+        b.start(player, WatchMood.SPORT, withStrip)
+        assertEquals(listOf("snapshot [light.kast]", "lights [light.kast] 50"), house.calls)
+    }
+
+    @Test
+    fun `sfeerlicht alone, every other lamp off, still makes a film evening`() = runTest {
+        house.states = mapOf("light.kast" to "off", "light.aap" to "off", "light.strip" to "off")
+        val b = Bioscoop(house)
+        b.start(player, WatchMood.FILM, withStrip)
+        b.stop(player)
+        assertEquals(listOf("snapshot [light.strip]", "lights [light.strip] 10", "restore"), house.calls)
+    }
+
+    @Test
+    fun `a sfeerlicht lamp that is gone is left out`() = runTest {
+        house.states = house.states + ("light.strip" to "unavailable")
+        val b = Bioscoop(house)
+        b.start(player, WatchMood.FILM, withStrip.copy(speakers = emptySet()))
+        assertEquals(listOf("snapshot [light.kast]", "lights [light.kast] 0"), house.calls)
+    }
 }
