@@ -33,8 +33,20 @@ data class HomeAssistantLogin(val url: String, val token: String) {
     override fun toString() = "HomeAssistantLogin(url=$url, token=***)"
 }
 
-/** A light or speaker as Home Assistant names it, for the pick lists in Instellingen. */
-data class HomeDevice(val id: String, val name: String, val area: String) {
+/**
+ * A light or speaker as Home Assistant names it, for the pick lists in Instellingen. [group] is an HA
+ * light group (it holds other lights), [deviceClass] says "speaker", "tv", "receiver"… when HA knows.
+ */
+data class HomeDevice(
+    val id: String,
+    val name: String,
+    val area: String,
+    val state: String = "",
+    val group: Boolean = false,
+    val deviceClass: String = "",
+) {
+    val available get() = state != "unavailable" && state != "unknown"
+
     /** "Kast lamp · Woonkamer": the room tells two "Lamp"s apart. */
     val label get() = if (area.isBlank()) name else "$name · $area"
 }
@@ -87,11 +99,11 @@ class HomeAssistant @Inject constructor(credentials: CredentialStore, http: OkHt
         store.updateData { null }
     }
 
-    /** The lights HA knows, by room and name. */
-    suspend fun lights(): List<HomeDevice> = devices("light")
+    /** The lights to pick from, by room and name: see [pickableLights]. */
+    suspend fun lights(): List<HomeDevice> = pickableLights(devices("light"))
 
-    /** The speakers and other media players HA knows, by room and name. */
-    suspend fun speakers(): List<HomeDevice> = devices("media_player")
+    /** The speakers to pick from, by room and name: see [pickableSpeakers]. */
+    suspend fun speakers(): List<HomeDevice> = pickableSpeakers(devices("media_player"))
 
     override suspend fun states(ids: Collection<String>): Map<String, String> {
         if (ids.isEmpty()) return emptyMap()
@@ -154,7 +166,8 @@ class HomeAssistant @Inject constructor(credentials: CredentialStore, http: OkHt
      */
     private suspend fun devices(domain: String): List<HomeDevice> {
         val login = login.first() ?: return emptyList()
-        val template = "{% for s in states.$domain %}{{ s.entity_id }}\t{{ s.name | replace('\\t', ' ') | replace('\\n', ' ') }}\t{{ area_name(s.entity_id) or '' }}\n{% endfor %}"
+        val template = "{% for s in states.$domain %}{{ s.entity_id }}\t{{ s.name | replace('\\t', ' ') | replace('\\n', ' ') }}\t" +
+            "{{ area_name(s.entity_id) or '' }}\t{{ s.state }}\t{{ s.attributes.get('entity_id') is not none }}\t{{ s.attributes.get('device_class') or '' }}\n{% endfor %}"
         val body = buildJsonObject { put("template", template) }.toString().toRequestBody(JSON)
         val text = call(login, Request.Builder().url(api(login, "template")).post(body))
         return parseDevices(text)
@@ -194,14 +207,33 @@ class HomeAssistant @Inject constructor(credentials: CredentialStore, http: OkHt
             return withScheme.takeIf { url.host.isNotEmpty() }
         }
 
-        /** Lines of "id<TAB>name<TAB>area" → devices sorted by room, then name; unavailable entities stay in. */
+        /** Lines of "id<TAB>name<TAB>area<TAB>state<TAB>group<TAB>device class" → devices sorted by room, then name. */
         fun parseDevices(text: String): List<HomeDevice> = text.lineSequence()
             .mapNotNull { line ->
-                val parts = line.split('\t')
-                if (parts.size < 2 || parts[0].isBlank()) null
-                else HomeDevice(parts[0].trim(), parts[1].trim().ifEmpty { parts[0].trim() }, parts.getOrNull(2)?.trim().orEmpty())
+                val p = line.split('\t').map { it.trim() }
+                if (p.size < 2 || p[0].isBlank()) null
+                else HomeDevice(
+                    id = p[0], name = p[1].ifEmpty { p[0] }, area = p.getOrNull(2).orEmpty(), state = p.getOrNull(3).orEmpty(),
+                    group = p.getOrNull(4) == "True", deviceClass = p.getOrNull(5).orEmpty(),
+                )
             }
             .sortedWith(compareBy({ it.area.isEmpty() }, { it.area.lowercase() }, { it.name.lowercase() }))
             .toList()
+
+        /**
+         * Real lights only: HA's light groups ("Woonkamer", "Beneden") hold the same lamps again, which a
+         * snapshot would then restore twice; picking by room replaces them. Lights that are gone stay out.
+         */
+        fun pickableLights(all: List<HomeDevice>) = all.filter { !it.group && it.available }
+
+        /**
+         * Speakers, not every media player: tvs, a PlayStation, a Cast target or an integration's own player
+         * ("F1 - System Replayspeler") aren't music in the room. When HA marks none as a speaker, everything
+         * that isn't a tv or receiver.
+         */
+        fun pickableSpeakers(all: List<HomeDevice>): List<HomeDevice> {
+            val present = all.filter { it.available }
+            return present.filter { it.deviceClass == "speaker" }.ifEmpty { present.filter { it.deviceClass !in setOf("tv", "receiver") } }
+        }
     }
 }

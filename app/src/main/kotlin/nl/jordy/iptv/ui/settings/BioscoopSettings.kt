@@ -85,6 +85,8 @@ class BioscoopViewModel @Inject constructor(
     suspend fun devices(speakers: Boolean): Result<List<HomeDevice>> = runCatching { if (speakers) ha.speakers() else ha.lights() }
 
     fun toggleDevice(speakers: Boolean, id: String) = viewModelScope.launch { store.toggle(speakers, id) }
+    /** A whole room's lights on or off with one OK. */
+    fun setRoom(ids: Collection<String>, on: Boolean) = viewModelScope.launch { store.setMany(false, ids, on) }
 
     fun toggleOn(mood: WatchMood) = viewModelScope.launch { store.update(mood) { it.copy(on = !it.on) } }
     fun cycleStart(mood: WatchMood) = viewModelScope.launch { store.update(mood) { it.copy(start = MoodSettings.next(MoodSettings.START_CHOICES, it.start)) } }
@@ -156,7 +158,7 @@ fun BioscoopRows(top: Modifier, vm: BioscoopViewModel) {
         Header("Proberen")
         SettingRow(
             "Testen",
-            test ?: "Dimt de gekozen lampen drie seconden en zet ze terug.",
+            test ?: "Doet drie seconden wat een film doet met de lampen, en zet ze terug.",
             leading = Icons.Filled.Tune,
             onClick = vm::runTest,
         )
@@ -174,6 +176,8 @@ fun BioscoopRows(top: Modifier, vm: BioscoopViewModel) {
             load = { vm.devices(speakers) },
             selected = if (speakers) s.speakers else s.lights,
             onToggle = { vm.toggleDevice(speakers, it) },
+            // Lights come per room: one OK on "Hele woonkamer" picks them all, single lamps stay under it.
+            onRoom = if (speakers) null else { ids, on -> vm.setRoom(ids, on) },
             onDismiss = { pick = null },
         )
     }
@@ -240,13 +244,24 @@ private fun HomeAssistantDialog(
     LaunchedEffect(Unit) { first.requestFocus() }
 }
 
-/** Lights or speakers from Home Assistant, by room; OK ticks one on or off. */
+/** One line of the pick list: a whole room, or one light or speaker. */
+private sealed interface PickRow {
+    data class Room(val area: String, val ids: List<String>) : PickRow
+    /** [short]: under a room row, so the name alone; else "name · room". */
+    data class Device(val device: HomeDevice, val short: Boolean = false) : PickRow
+}
+
+/**
+ * Lights or speakers from Home Assistant, by room; OK ticks one on or off. With [onRoom] each room with
+ * more than one starts with a "Hele …" row that ticks them all.
+ */
 @Composable
 private fun DevicePickDialog(
     title: String,
     load: suspend () -> Result<List<HomeDevice>>,
     selected: Set<String>,
     onToggle: (String) -> Unit,
+    onRoom: ((Collection<String>, Boolean) -> Unit)?,
     onDismiss: () -> Unit,
 ) {
     var devices by remember { mutableStateOf<List<HomeDevice>?>(null) }
@@ -267,15 +282,35 @@ private fun DevicePickDialog(
                 error != null -> Text(error!!, color = TextSecondary)
                 devices!!.isEmpty() -> Text("Home Assistant heeft er geen.", color = TextSecondary)
             }
+            val rows = devices.orEmpty().let { list ->
+                if (onRoom == null) list.map { PickRow.Device(it) }
+                else list.groupBy { it.area }.flatMap { (area, inRoom) ->
+                    val room = if (area.isNotBlank() && inRoom.size > 1) listOf(PickRow.Room(area, inRoom.map { it.id })) else emptyList()
+                    room + inRoom.map { PickRow.Device(it, short = room.isNotEmpty()) }
+                }
+            }
             LazyColumn(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                itemsIndexed(devices.orEmpty()) { i, d ->
-                    ListItemSurface(
-                        text = d.label,
-                        selected = d.id in selected,
-                        checked = d.id in selected,
-                        onClick = { onToggle(d.id) },
-                        modifier = if (i == 0) Modifier.focusRequester(first) else Modifier,
-                    )
+                itemsIndexed(rows) { i, row ->
+                    val focus = if (i == 0) Modifier.focusRequester(first) else Modifier
+                    when (row) {
+                        is PickRow.Room -> {
+                            val all = row.ids.all { it in selected }
+                            ListItemSurface(
+                                text = "Hele ${row.area.lowercase()} · ${row.ids.size} lampen",
+                                selected = all,
+                                checked = all,
+                                onClick = { onRoom?.invoke(row.ids, !all) },
+                                modifier = focus,
+                            )
+                        }
+                        is PickRow.Device -> ListItemSurface(
+                            text = if (row.short) row.device.name else row.device.label,
+                            selected = row.device.id in selected,
+                            checked = row.device.id in selected,
+                            onClick = { onToggle(row.device.id) },
+                            modifier = focus,
+                        )
+                    }
                 }
             }
             PrimaryButton("Klaar", onDismiss, modifier = Modifier.focusRequester(done))

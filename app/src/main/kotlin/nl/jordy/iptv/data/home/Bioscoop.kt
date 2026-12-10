@@ -33,8 +33,9 @@ data class MoodSettings(val on: Boolean, val start: Int, val pause: Int, val mus
     companion object {
         const val RESTORE = -1
         const val NOTHING = -2
-        val START_CHOICES = listOf(0, 10, 25, 50)
-        val PAUSE_CHOICES = listOf(RESTORE, 50, 25, NOTHING)
+        // Low steps too: bright lamps at 10 % are still a lot in a dark room (Jordy, 2026-12-10).
+        val START_CHOICES = listOf(0, 1, 5, 10, 20, 25, 50)
+        val PAUSE_CHOICES = listOf(RESTORE, 50, 25, 20, 10, NOTHING)
         fun startLabel(p: Int) = if (p <= 0) "Uit" else "$p %"
         fun pauseLabel(p: Int) = when (p) {
             RESTORE -> "Zoals het was"
@@ -70,6 +71,13 @@ class BioscoopStore @Inject constructor(@ApplicationContext private val context:
             film = read(p, WatchMood.FILM),
             sport = read(p, WatchMood.SPORT),
         )
+    }
+
+    /** Ticks a whole room on ([on]) or off at once, in one edit. */
+    suspend fun setMany(speaker: Boolean, ids: Collection<String>, on: Boolean) = context.bioscoop.edit { p ->
+        val key = if (speaker) SPEAKERS else LIGHTS
+        val now = p[key].orEmpty()
+        p[key] = if (on) now + ids else now - ids.toSet()
     }
 
     /** Ticks a light or speaker on or off, read and written in one edit: fast OKs on a list each count. */
@@ -229,7 +237,8 @@ class BioscoopModus @Inject constructor(
     fun stop(owner: Any) = queue.trySend { machine.stop(owner) }
 
     /**
-     * The Test row: dims the chosen lights that are on to 10 % for three seconds and puts them back.
+     * The Test row: does to the chosen lights that are on what a film's start does, for three seconds, and
+     * puts them back. So a start level can be judged on the real lamps.
      * Returns what it did, in Dutch. Skipped while something is playing with the Bioscoopmodus on.
      */
     suspend fun test(): String {
@@ -238,11 +247,13 @@ class BioscoopModus @Inject constructor(
         if (s.lights.isEmpty()) return "Kies eerst de lampen."
         val on = ha.states(s.lights).filterValues { it == "on" }.keys.sorted()
         if (on.isEmpty()) return "Geen van de gekozen lampen staat aan; BUIS zet geen lampen aan."
+        val level = s.film.start
         ha.snapshot(on)
-        ha.lights(on, 10)
+        ha.lights(on, level)
         delay(3_000)
         ha.restore()
-        return if (on.size == 1) "1 lamp gedimd en teruggezet." else "${on.size} lampen gedimd en teruggezet."
+        val what = if (on.size == 1) "1 lamp" else "${on.size} lampen"
+        return "$what ${if (level <= 0) "uit" else "op $level %"} gezet en teruggezet."
     }
 
     private companion object {
