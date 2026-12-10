@@ -129,8 +129,9 @@ class BioscoopTest {
         assertEquals(listOf("pause [media_player.woonkamer]", "play [media_player.woonkamer]"), house.calls)
     }
 
-    // Sfeerlicht: the led strip behind the tv goes on for a film even when it was off (Jordy, 2026-12-10).
-    private val withStrip = settings.copy(lights = setOf("light.kast", "light.aap"), ambient = setOf("light.strip"))
+    // Sfeerlicht: the led strip behind the tv goes on for a film even when it was off, at its own stand
+    // (1 % here; 10 % was too bright for it, Jordy 2026-12-10).
+    private val withStrip = settings.copy(lights = setOf("light.kast", "light.aap"), ambient = setOf("light.strip"), ambientLevel = 1)
 
     @Test
     fun `sfeerlicht goes on for a film even when it was off, and off again afterwards`() = runTest {
@@ -143,7 +144,7 @@ class BioscoopTest {
                 // In the snapshot while off, so the restore switches it off again.
                 "snapshot [light.kast, light.strip]",
                 "lights [light.kast] 0",
-                "lights [light.strip] 10",
+                "lights [light.strip] 1",
                 "pause [media_player.woonkamer]",
                 "restore",
                 "play [media_player.woonkamer]",
@@ -160,7 +161,7 @@ class BioscoopTest {
         house.calls.clear()
         b.pause(player)
         b.resume(player)
-        assertEquals(listOf("restore", "lights [light.kast] 0", "lights [light.strip] 10"), house.calls)
+        assertEquals(listOf("restore", "lights [light.kast] 0", "lights [light.strip] 1"), house.calls)
     }
 
     @Test
@@ -187,7 +188,7 @@ class BioscoopTest {
         val b = Bioscoop(house)
         b.start(player, WatchMood.FILM, withStrip)
         b.stop(player)
-        assertEquals(listOf("snapshot [light.strip]", "lights [light.strip] 10", "restore"), house.calls)
+        assertEquals(listOf("snapshot [light.strip]", "lights [light.strip] 1", "restore"), house.calls)
     }
 
     @Test

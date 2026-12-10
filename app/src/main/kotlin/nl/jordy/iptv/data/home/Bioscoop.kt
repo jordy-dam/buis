@@ -54,10 +54,12 @@ data class BioscoopSettings(
     val lights: Set<String> = emptySet(),
     val speakers: Set<String> = emptySet(),
     /**
-     * Sfeerlicht: lamps that go on during a film, at [AMBIENT_LEVEL], even when they were off, like a led
+     * Sfeerlicht: lamps that go on during a film, at [ambientLevel] %, even when they were off, like a led
      * strip behind the tv. Afterwards they go back to how they were, so off again.
      */
     val ambient: Set<String> = emptySet(),
+    /** Percent; low by default: 10 % was too bright for the led strip behind Jordy's tv (2026-12-10). */
+    val ambientLevel: Int = 5,
     val film: MoodSettings = MoodSettings(on = true, start = 0, pause = MoodSettings.RESTORE, music = true),
     val sport: MoodSettings = MoodSettings(on = true, start = 50, pause = MoodSettings.NOTHING, music = true),
 ) {
@@ -67,8 +69,7 @@ data class BioscoopSettings(
     }
 
     companion object {
-        /** Jordy's choice for the led strip behind the tv (2026-12-10). */
-        const val AMBIENT_LEVEL = 10
+        val AMBIENT_CHOICES = listOf(1, 5, 10)
     }
 }
 
@@ -82,6 +83,7 @@ class BioscoopStore @Inject constructor(@ApplicationContext private val context:
             lights = p[LIGHTS].orEmpty(),
             speakers = p[SPEAKERS].orEmpty(),
             ambient = p[AMBIENT].orEmpty(),
+            ambientLevel = p[AMBIENT_LEVEL] ?: BioscoopSettings().ambientLevel,
             film = read(p, WatchMood.FILM),
             sport = read(p, WatchMood.SPORT),
         )
@@ -99,6 +101,11 @@ class BioscoopStore @Inject constructor(@ApplicationContext private val context:
         val key = key(list)
         val now = p[key].orEmpty()
         p[key] = if (id in now) now - id else now + id
+    }
+
+    /** The sfeerlicht stand, one step further: 1 → 5 → 10 → 1 %. */
+    suspend fun cycleAmbientLevel() = context.bioscoop.edit { p ->
+        p[AMBIENT_LEVEL] = MoodSettings.next(BioscoopSettings.AMBIENT_CHOICES, p[AMBIENT_LEVEL] ?: BioscoopSettings().ambientLevel)
     }
 
     /** Read and written in one edit, so fast presses on a row all count. */
@@ -141,6 +148,7 @@ class BioscoopStore @Inject constructor(@ApplicationContext private val context:
         val LIGHTS = stringSetPreferencesKey("lights")
         val SPEAKERS = stringSetPreferencesKey("speakers")
         val AMBIENT = stringSetPreferencesKey("ambient")
+        val AMBIENT_LEVEL = intPreferencesKey("ambient_level")
     }
 }
 
@@ -159,8 +167,9 @@ class Bioscoop(private val house: HomeActions) {
     private var settings: MoodSettings? = null
     /** Lights that were on at start: the ones in the snapshot, dimmed and restored. */
     private var dimmed: List<String> = emptyList()
-    /** Sfeerlicht this film switched on (or set) to [BioscoopSettings.AMBIENT_LEVEL]; in the snapshot too. */
+    /** Sfeerlicht this film switched on (or set) to [ambientLevel]; in the snapshot too. */
     private var lit: List<String> = emptyList()
+    private var ambientLevel = 0
     /** Speakers that were playing at start and BUIS paused. */
     private var paused: List<String> = emptyList()
     private var onPause = false
@@ -183,11 +192,12 @@ class Bioscoop(private val house: HomeActions) {
         val ambient = if (mood == WatchMood.FILM) all.ambient else emptySet()
         val st = house.states(all.lights + all.speakers + ambient)
         // A lamp that is gone (unavailable) can't be switched on or restored.
+        ambientLevel = all.ambientLevel
         lit = ambient.filter { st[it] == "on" || st[it] == "off" }.sorted()
         dimmed = all.lights.filter { st[it] == "on" && it !in ambient }.sorted()
         if (dimmed.isNotEmpty() || lit.isNotEmpty()) house.snapshot(dimmed + lit)
         if (dimmed.isNotEmpty()) house.lights(dimmed, m.start)
-        if (lit.isNotEmpty()) house.lights(lit, BioscoopSettings.AMBIENT_LEVEL)
+        if (lit.isNotEmpty()) house.lights(lit, ambientLevel)
         if (m.music) {
             paused = all.speakers.filter { st[it] == "playing" }.sorted()
             if (paused.isNotEmpty()) house.pause(paused)
@@ -214,7 +224,7 @@ class Bioscoop(private val house: HomeActions) {
         onPause = false
         if (m.pause == MoodSettings.NOTHING) return
         if (dimmed.isNotEmpty()) house.lights(dimmed, m.start)
-        if (lit.isNotEmpty() && m.pause == MoodSettings.RESTORE) house.lights(lit, BioscoopSettings.AMBIENT_LEVEL)
+        if (lit.isNotEmpty() && m.pause == MoodSettings.RESTORE) house.lights(lit, ambientLevel)
     }
 
     suspend fun stop(owner: Any) {
@@ -283,12 +293,12 @@ class BioscoopModus @Inject constructor(
         val level = s.film.start
         ha.snapshot(on + lit)
         if (on.isNotEmpty()) ha.lights(on, level)
-        if (lit.isNotEmpty()) ha.lights(lit, BioscoopSettings.AMBIENT_LEVEL)
+        if (lit.isNotEmpty()) ha.lights(lit, s.ambientLevel)
         delay(3_000)
         ha.restore()
         val parts = buildList {
             if (on.isNotEmpty()) add("${lampCount(on.size)} ${if (level <= 0) "uit" else "op $level %"}")
-            if (lit.isNotEmpty()) add("sfeerlicht op ${BioscoopSettings.AMBIENT_LEVEL} %")
+            if (lit.isNotEmpty()) add("sfeerlicht op ${s.ambientLevel} %")
         }
         return parts.joinToString(", ").replaceFirstChar { it.uppercase() } + ", en teruggezet."
     }

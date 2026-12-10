@@ -92,6 +92,7 @@ class BioscoopViewModel @Inject constructor(
     fun toggleOn(mood: WatchMood) = viewModelScope.launch { store.update(mood) { it.copy(on = !it.on) } }
     fun cycleStart(mood: WatchMood) = viewModelScope.launch { store.update(mood) { it.copy(start = MoodSettings.next(MoodSettings.START_CHOICES, it.start)) } }
     fun cyclePause(mood: WatchMood) = viewModelScope.launch { store.update(mood) { it.copy(pause = MoodSettings.next(MoodSettings.PAUSE_CHOICES, it.pause)) } }
+    fun cycleAmbientLevel() = viewModelScope.launch { store.cycleAmbientLevel() }
     fun toggleMusic(mood: WatchMood) = viewModelScope.launch { store.update(mood) { it.copy(music = !it.music) } }
 
     fun runTest() = viewModelScope.launch {
@@ -155,10 +156,16 @@ fun BioscoopRows(top: Modifier, vm: BioscoopViewModel) {
                 SettingRow("Lampen bij pauze", leading = Icons.Filled.Pause, value = MoodSettings.pauseLabel(m.pause), onClick = { vm.cyclePause(mood) })
                 if (mood == WatchMood.FILM) SettingRow(
                     "Sfeerlicht",
-                    "Gaat aan op ${BioscoopSettings.AMBIENT_LEVEL} %, ook als hij uit stond, zoals een ledstrip achter de tv. Daarna weer zoals het was.",
+                    "Gaat aan, ook als hij uit stond, zoals een ledstrip achter de tv. Daarna weer zoals het was.",
                     leading = Icons.Filled.Lightbulb,
                     value = if (s.ambient.isEmpty()) "Geen" else count(s.ambient.size, "lamp", "lampen"),
                     onClick = { pick = PickList.AMBIENT },
+                )
+                if (mood == WatchMood.FILM && s.ambient.isNotEmpty()) SettingRow(
+                    "Sfeerlicht-stand",
+                    leading = Icons.Filled.Tune,
+                    value = "${s.ambientLevel} %",
+                    onClick = vm::cycleAmbientLevel,
                 )
                 SettingRow("Muziek pauzeren", "Speelt daarna weer verder.", leading = Icons.Filled.MusicNote, toggle = m.music, onClick = { vm.toggleMusic(mood) })
             }
