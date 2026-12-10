@@ -176,7 +176,7 @@ fun BioscoopRows(top: Modifier, vm: BioscoopViewModel) {
             load = { vm.devices(speakers) },
             selected = if (speakers) s.speakers else s.lights,
             onToggle = { vm.toggleDevice(speakers, it) },
-            // Lights come per room: one OK on "Hele woonkamer" picks them all, single lamps stay under it.
+            // Lights go room first, then the room's lamps.
             onRoom = if (speakers) null else { ids, on -> vm.setRoom(ids, on) },
             onDismiss = { pick = null },
         )
@@ -244,16 +244,13 @@ private fun HomeAssistantDialog(
     LaunchedEffect(Unit) { first.requestFocus() }
 }
 
-/** One line of the pick list: a whole room, or one light or speaker. */
-private sealed interface PickRow {
-    data class Room(val area: String, val ids: List<String>) : PickRow
-    /** [short]: under a room row, so the name alone; else "name · room". */
-    data class Device(val device: HomeDevice, val short: Boolean = false) : PickRow
-}
+/** Lamps without a room in HA end up here. */
+private const val NO_ROOM = "Zonder kamer"
 
 /**
- * Lights or speakers from Home Assistant, by room; OK ticks one on or off. With [onRoom] each room with
- * more than one starts with a "Hele …" row that ticks them all.
+ * Lights or speakers from Home Assistant; OK ticks one on or off. With [onRoom] (lights) it opens on the
+ * rooms, each saying how many of its lamps are picked; OK on a room shows that room's lamps, with a row
+ * that ticks them all. Back goes from a room to the rooms, and from the rooms out.
  */
 @Composable
 private fun DevicePickDialog(
@@ -266,60 +263,86 @@ private fun DevicePickDialog(
 ) {
     var devices by remember { mutableStateOf<List<HomeDevice>?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
+    /** The room whose lamps are shown; null = the list of rooms (or the flat list without [onRoom]). */
+    var room by remember { mutableStateOf<String?>(null) }
+    /** The room just left, to land back on it. */
+    var cameFrom by remember { mutableStateOf<String?>(null) }
     val first = remember { FocusRequester() }
+    val back = remember { FocusRequester() }
     val done = remember { FocusRequester() }
     LaunchedEffect(Unit) {
         load().onSuccess { devices = it }.onFailure { error = it.message ?: "Ophalen lukte niet."; devices = emptyList() }
     }
-    Dialog(onDismissRequest = onDismiss) {
+    val rooms = devices.orEmpty().groupBy { it.area.ifBlank { NO_ROOM } }
+        .toList().sortedWith(compareBy({ it.first == NO_ROOM }, { it.first.lowercase() }))
+    fun close() = if (room != null) { cameFrom = room; room = null } else onDismiss()
+    Dialog(onDismissRequest = ::close) {
         Column(
             Modifier.background(SurfaceColor, RoundedCornerShape(16.dp)).padding(32.dp).width(480.dp).heightIn(max = 520.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(title, style = MaterialTheme.typography.headlineMedium)
+            Text(room ?: title, style = MaterialTheme.typography.headlineMedium)
             when {
                 devices == null -> Text("Ophalen uit Home Assistant…", color = TextSecondary)
                 error != null -> Text(error!!, color = TextSecondary)
                 devices!!.isEmpty() -> Text("Home Assistant heeft er geen.", color = TextSecondary)
             }
-            val rows = devices.orEmpty().let { list ->
-                if (onRoom == null) list.map { PickRow.Device(it) }
-                else list.groupBy { it.area }.flatMap { (area, inRoom) ->
-                    val room = if (area.isNotBlank() && inRoom.size > 1) listOf(PickRow.Room(area, inRoom.map { it.id })) else emptyList()
-                    room + inRoom.map { PickRow.Device(it, short = room.isNotEmpty()) }
-                }
-            }
             LazyColumn(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                itemsIndexed(rows) { i, row ->
-                    val focus = if (i == 0) Modifier.focusRequester(first) else Modifier
-                    when (row) {
-                        is PickRow.Room -> {
-                            val all = row.ids.all { it in selected }
-                            ListItemSurface(
-                                text = "Hele ${row.area.lowercase()} · ${row.ids.size} lampen",
-                                selected = all,
-                                checked = all,
-                                onClick = { onRoom?.invoke(row.ids, !all) },
-                                modifier = focus,
-                            )
+                val open = room
+                when {
+                    onRoom == null -> itemsIndexed(devices.orEmpty()) { i, d ->
+                        DeviceRow(d.label, d.id in selected, { onToggle(d.id) }, if (i == 0) Modifier.focusRequester(first) else Modifier)
+                    }
+                    open == null -> itemsIndexed(rooms) { i, (name, lamps) ->
+                        val picked = lamps.count { it.id in selected }
+                        val focus = when {
+                            name == cameFrom -> Modifier.focusRequester(back)
+                            i == 0 && cameFrom == null -> Modifier.focusRequester(first)
+                            else -> Modifier
                         }
-                        is PickRow.Device -> ListItemSurface(
-                            text = if (row.short) row.device.name else row.device.label,
-                            selected = row.device.id in selected,
-                            checked = row.device.id in selected,
-                            onClick = { onToggle(row.device.id) },
+                        ListItemSurface(
+                            text = "$name · " + when (picked) {
+                                0 -> lampCount(lamps.size)
+                                lamps.size -> if (picked == 1) "gekozen" else "alle ${lamps.size}"
+                                else -> "$picked van ${lamps.size}"
+                            },
+                            selected = picked > 0,
+                            checked = picked > 0,
+                            onClick = { cameFrom = null; room = name },
                             modifier = focus,
                         )
                     }
+                    else -> {
+                        val lamps = rooms.firstOrNull { it.first == open }?.second.orEmpty()
+                        if (lamps.size > 1) item {
+                            val all = lamps.all { it.id in selected }
+                            DeviceRow("Alle ${lamps.size} lampen", all, { onRoom(lamps.map { it.id }, !all) }, Modifier.focusRequester(first))
+                        }
+                        itemsIndexed(lamps) { i, d ->
+                            DeviceRow(d.name, d.id in selected, { onToggle(d.id) }, if (i == 0 && lamps.size == 1) Modifier.focusRequester(first) else Modifier)
+                        }
+                    }
                 }
             }
-            PrimaryButton("Klaar", onDismiss, modifier = Modifier.focusRequester(done))
+            PrimaryButton(if (room != null) "Terug naar kamers" else "Klaar", ::close, modifier = Modifier.focusRequester(done))
         }
     }
-    LaunchedEffect(devices) {
+    LaunchedEffect(devices, room) {
         val list = devices ?: return@LaunchedEffect
-        // One frame first: the list's first row only exists once the LazyColumn laid it out.
+        // One frame first: the list's rows only exist once the LazyColumn laid them out.
         withFrameNanos { }
-        runCatching { if (list.isNotEmpty()) first.requestFocus() else done.requestFocus() }
+        runCatching {
+            when {
+                list.isEmpty() -> done.requestFocus()
+                room == null && cameFrom != null -> back.requestFocus()
+                else -> first.requestFocus()
+            }
+        }
     }
 }
+
+private fun lampCount(n: Int) = if (n == 1) "1 lamp" else "$n lampen"
+
+@Composable
+private fun DeviceRow(text: String, picked: Boolean, onClick: () -> Unit, modifier: Modifier) =
+    ListItemSurface(text = text, selected = picked, checked = picked, onClick = onClick, modifier = modifier)
