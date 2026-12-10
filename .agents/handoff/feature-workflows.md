@@ -3,15 +3,15 @@
 ---
 session_date: 2026-12-10
 tool: Claude Code
-session_focus: Bioscoopmodus (Home Assistant) built on branch feature/bioscoopmodus, not merged, not on a tv. Earlier: handoff brought up to date with main at c19418f (2026-12-01).
+session_focus: Bioscoopmodus (Home Assistant) merged to main and on the living-room tv; not pushed. Earlier: handoff brought up to date with main at c19418f (2026-12-01).
 ---
 
 ## TL;DR for the next person
 BUIS runs on two real tvs with Jordy's subscription, as a release build: the living-room TCL (Android 14,
-wired, `192.168.68.77`) and the bedroom Google TV Streamer (`192.168.68.100` since 2026-11-25; it keeps
-moving, find it with `adb mdns services` or a scan of port 5555). Both run a release of `main` at **c19418f**
-(installed 2026-11-25 ~21:15), versionCode 3 / 0.3.0, DB schema 34. Code: `git@github-personal:jordy-dam/buis.git`
-(private). main is pushed and equals origin/main. Decisions: `.agents/decisions/`.
+wired, `192.168.68.98` since 2026-12-10; the .77 Deco reservation didn't hold, find it by MAC `d0:65:b3:b1:4c:82`) and the bedroom Google TV Streamer (`192.168.68.100` since 2026-11-25; it keeps
+moving, find it with `adb mdns services` or a scan of port 5555). The bedroom runs a release of `main` at **c19418f**
+(installed 2026-11-25 ~21:15); the living room runs the Bioscoopmodus (f122c5e, 2026-12-10 11:25). versionCode 3 / 0.3.0, DB schema 34. Code: `git@github-personal:jordy-dam/buis.git`
+(private). main is ahead of origin/main by the Bioscoopmodus commits (not pushed). Decisions: `.agents/decisions/`.
 
 ## State
 **Where we are** (all on main, pushed, on both tvs):
@@ -29,17 +29,16 @@ moving, find it with `adb mdns services` or a scan of port 5555). Both run a rel
 - **2026-11-15:** programme and film info from the guide, player "i" (f689bcf), Back/focus and bar overlap fix (d965df9).
 - **2026-11-25:** catalog sync in quiet moments, only what changed (29c6800); Voor jou: next parts first, fewer
   old films (da2504f); rate afterwards, superleuk, adult out of the history (c19418f).
+- **2026-12-10:** Bioscoopmodus via Home Assistant (f627629 … f122c5e, on the living-room tv only, not pushed):
+  Instellingen → Bioscoopmodus, HA address + long-lived token (encrypted), lamps picked room first, real speakers
+  only, per Films en series / Sport the lights at start and pause and music pausing, sfeerlicht (a led strip that
+  goes on during a film, 1/5/10 %), restore via an HA snapshot scene. Decisions in `product.md` (2026-12-10).
+  Jordy entered the token on the tv and Testen works; no film evening yet.
 
 **Last completed step:** 2026-11-25 ~21:15, release of c19418f on both tvs (`install -r`, living room after
 Jordy's yes; BUIS reopened without a crash).
 
-**Mid-flight:** branch `feature/bioscoopmodus` (2026-12-10): Instellingen → Bioscoopmodus talks to Home
-Assistant's REST API (address + long-lived token, stored encrypted); per tv a choice of lights and speakers, per kind
-of watching (Films en series / Sport) lights at start and pause and music pausing; restore via an HA snapshot scene.
-Decision in `product.md` (2026-12-10). Tested: unit tests (`data/home/`) and the emulator against a fake HA on the Mac
-(film start/pause/verder/stop, Viaplay F1 as sport, Test row). Not yet: Jordy's real HA and a real tv. The emulator
-IME mangles typed tokens with dashes; on the tv the token goes in via the Google TV phone app's keyboard.
-Earlier: Untracked on purpose: `docs/popups-2026-11-14.png`,
+**Mid-flight:** nothing. Untracked on purpose: `docs/popups-2026-11-14.png`,
 `docs/kijkmeldingen-2026-11-14.png`, `docs/aftellen-overschakelen.gif`. Stash `wip-besides-guide` and the local
 branch `claude/vigilant-davinci-78ce7a` (merged) are leftovers; Jordy can drop them.
 
@@ -47,9 +46,10 @@ branch `claude/vigilant-davinci-78ce7a` (merged) are leftovers; Jordy can drop t
 1. Real-remote round on the tv, nothing of it confirmed yet: player "i" and track lists (Back keeps focus), ⇄
    Andere versie and fast zapping, the Gids grid (holding Right/Down, a reminder card over it), watched checks
    and the thumbs card after a film, idle testbeeld and the corner cards.
-2. Bioscoopmodus on the real tv: Jordy makes a long-lived token in HA (profile → Beveiliging), enters address +
-   token on the living-room tv, picks the woonkamer lights and Sonos, presses Testen; then a film evening. Merge
-   `feature/bioscoopmodus` after that. (Background catalog sync: confirmed on the living-room tv 2026-12-10.)
+2. Bioscoopmodus: a film evening on the living-room tv (start, pause, close; the sfeerlicht strip). Known gaps:
+   club channels like "Feyenoord One" don't count as sport; lights stay dimmed if BUIS dies mid-film; the snapshot
+   scene is lost if HA restarts. Then push main and put the release on the bedroom tv if wanted.
+   (Background catalog sync: confirmed on the living-room tv 2026-12-10.)
 3. Testavond for Voor jou: everyone swipes ten on their own profile; judge by the revisit lists in `product.md`.
 4. Live-vertraging: Jordy tries Kort/Normaal on match nights; judge from the week line in Instellingen → Kijken.
 5. Still open from October: Jordy adds F1 / FC Utrecht calendars on the tv and says which VIAPLAY FORMULE 1
