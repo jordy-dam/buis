@@ -48,6 +48,10 @@ interface CatalogDao {
     @Query("SELECT id, country FROM category WHERE type = 'LIVE'")
     suspend fun liveCategoryCountries(): List<CategoryCountry>
 
+    /** Each live category's name, for the Bioscoopmodus' sport check. */
+    @Query("SELECT id, name FROM category WHERE type = 'LIVE'")
+    suspend fun liveCategoryNames(): List<CategoryName>
+
     @Query("SELECT * FROM live_channel WHERE categoryId = :categoryId ORDER BY sortIndex")
     fun livePaged(categoryId: String): PagingSource<Int, LiveChannelEntity>
     /** Full ordered list of a category, for zapping up/down in the player. */
@@ -381,6 +385,7 @@ data class StreamProgramme(
 data class LiveGuideRow(val streamId: Int, val name: String, val epgChannelId: String?, val country: String?)
 
 data class CategoryCountry(val id: String, val country: String?)
+data class CategoryName(val id: String, val name: String)
 
 @Dao
 interface EpgDao {

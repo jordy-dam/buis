@@ -5,6 +5,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.material.icons.filled.Theaters
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material.icons.filled.Timer
 import nl.jordy.iptv.data.settings.LiveDelay
@@ -337,7 +338,9 @@ class SettingsViewModel @Inject constructor(
  */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-fun SettingsScreen(onRefreshCatalog: () -> Unit, onLoggedOut: () -> Unit, onEditProfile: (Long) -> Unit, onOpenHistory: () -> Unit, onOpenChannelHealth: () -> Unit, onOpenTasteProfile: () -> Unit, vm: SettingsViewModel = hiltViewModel()) {
+fun SettingsScreen(onRefreshCatalog: () -> Unit, onLoggedOut: () -> Unit, onEditProfile: (Long) -> Unit, onOpenHistory: () -> Unit, onOpenChannelHealth: () -> Unit, onOpenTasteProfile: () -> Unit, vm: SettingsViewModel = hiltViewModel(), bioscoopVm: BioscoopViewModel = hiltViewModel()) {
+    val haLogin by bioscoopVm.login.collectAsStateWithLifecycle()
+    val bioscoop by bioscoopVm.settings.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     // PIN checks still to pass before "Profiel bewerken" opens, as in "Wie kijkt er?".
     var gates by remember { mutableStateOf<Pair<Long, List<List<String>>>?>(null) }
@@ -389,6 +392,7 @@ fun SettingsScreen(onRefreshCatalog: () -> Unit, onLoggedOut: () -> Unit, onEdit
             prefs.breakMinutes.takeIf { it > 0 }?.let { "Pauze na $it min" },
         ).joinToString(" · ").ifEmpty { "Alles uit" },
         Section.CATALOG to (state.lastSync?.let { "Bijgewerkt $it" } ?: "Nog nooit opgehaald"),
+        Section.HOME to bioscoopSummary(haLogin, bioscoop),
         Section.ACCOUNT to "Versie ${BuildConfig.VERSION_NAME} · uitloggen",
         Section.DEV to "EPG en screensaver",
     )
@@ -506,6 +510,7 @@ fun SettingsScreen(onRefreshCatalog: () -> Unit, onLoggedOut: () -> Unit, onEdit
                     SettingRow("Zenderstatus", onClick = onOpenChannelHealth, leading = Icons.Filled.NetworkCheck)
                     SettingRow("Filmgegevens", filmInfo, leading = Icons.Filled.Movie)
                 }
+                Section.HOME -> BioscoopRows(top, bioscoopVm)
                 Section.ACCOUNT -> {
                     SettingRow("Versie", "${BuildConfig.VERSION_NAME} · ${BuildConfig.GIT_SHA} · ${BuildConfig.BUILD_DATE}", leading = Icons.Filled.Info)
                     SettingRow("Server", value = state.server, leading = Icons.Filled.Dns)
@@ -615,6 +620,7 @@ private enum class Section(val title: String, val icon: androidx.compose.ui.grap
     FOLLOWING("Volgen", Icons.Filled.Visibility),
     REST("Pauze en bedtijd", Icons.Filled.Bedtime),
     CATALOG("Catalogus en gids", Icons.Filled.EventNote),
+    HOME("Bioscoopmodus", Icons.Filled.Theaters),
     ACCOUNT("Abonnement", Icons.Filled.AccountCircle),
     DEV("Ontwikkeling", Icons.Filled.BugReport),
 }

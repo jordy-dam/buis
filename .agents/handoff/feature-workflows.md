@@ -1,9 +1,9 @@
 # Handoff — feature work
 
 ---
-session_date: 2026-12-01
+session_date: 2026-12-10
 tool: Claude Code
-session_focus: Handoff brought up to date with main at c19418f (2026-11-25); no code change in this session. Written from git log and the session notes of 2026-11-01 to 2026-11-25.
+session_focus: Bioscoopmodus (Home Assistant) built on branch feature/bioscoopmodus, not merged, not on a tv. Earlier: handoff brought up to date with main at c19418f (2026-12-01).
 ---
 
 ## TL;DR for the next person
@@ -33,7 +33,13 @@ moving, find it with `adb mdns services` or a scan of port 5555). Both run a rel
 **Last completed step:** 2026-11-25 ~21:15, release of c19418f on both tvs (`install -r`, living room after
 Jordy's yes; BUIS reopened without a crash).
 
-**Mid-flight:** nothing in the code. Untracked on purpose: `docs/popups-2026-11-14.png`,
+**Mid-flight:** branch `feature/bioscoopmodus` (2026-12-10): Instellingen → Bioscoopmodus talks to Home
+Assistant's REST API (address + long-lived token, stored encrypted); per tv a choice of lights and speakers, per kind
+of watching (Films en series / Sport) lights at start and pause and music pausing; restore via an HA snapshot scene.
+Decision in `product.md` (2026-12-10). Tested: unit tests (`data/home/`) and the emulator against a fake HA on the Mac
+(film start/pause/verder/stop, Viaplay F1 as sport, Test row). Not yet: Jordy's real HA and a real tv. The emulator
+IME mangles typed tokens with dashes; on the tv the token goes in via the Google TV phone app's keyboard.
+Earlier: Untracked on purpose: `docs/popups-2026-11-14.png`,
 `docs/kijkmeldingen-2026-11-14.png`, `docs/aftellen-overschakelen.gif`. Stash `wip-besides-guide` and the local
 branch `claude/vigilant-davinci-78ce7a` (merged) are leftovers; Jordy can drop them.
 
@@ -41,14 +47,15 @@ branch `claude/vigilant-davinci-78ce7a` (merged) are leftovers; Jordy can drop t
 1. Real-remote round on the tv, nothing of it confirmed yet: player "i" and track lists (Back keeps focus), ⇄
    Andere versie and fast zapping, the Gids grid (holding Right/Down, a reminder card over it), watched checks
    and the thumbs card after a film, idle testbeeld and the corner cards.
-2. Read `BUIS-catalog` in logcat on both tvs: has the background catalog sync run since 2026-11-25? Both tvs
-   use Google's Backdrop screensaver, so only idle testbeeld and app start trigger it.
+2. Bioscoopmodus on the real tv: Jordy makes a long-lived token in HA (profile → Beveiliging), enters address +
+   token on the living-room tv, picks the woonkamer lights and Sonos, presses Testen; then a film evening. Merge
+   `feature/bioscoopmodus` after that. (Background catalog sync: confirmed on the living-room tv 2026-12-10.)
 3. Testavond for Voor jou: everyone swipes ten on their own profile; judge by the revisit lists in `product.md`.
 4. Live-vertraging: Jordy tries Kort/Normaal on match nights; judge from the week line in Instellingen → Kijken.
 5. Still open from October: Jordy adds F1 / FC Utrecht calendars on the tv and says which VIAPLAY FORMULE 1
    "versie" is live; real-remote test of own guides; vanaf begin on real channels.
 6. Not built: `NameParser` speed-up (plan in `docs/plans/2026-10-30-sync-names-speed.md`; possibly unnecessary
-   since 29c6800 skips unchanged rows), Home Assistant bioscoopmodus (idea in `docs/brainstorm.md`), Garage
+   since 29c6800 skips unchanged rows), Garage
    round 2 (texture or focus treatment, only if Jordy wants it; hard-coded colours in Avatar, PinDialog,
    CalendarDialog, Testbeeld, SettingsScreen don't follow the look yet).
 

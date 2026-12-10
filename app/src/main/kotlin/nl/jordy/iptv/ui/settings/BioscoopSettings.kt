@@ -1,0 +1,290 @@
+package nl.jordy.iptv.ui.settings
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Lightbulb
+import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Speaker
+import androidx.compose.material.icons.filled.SportsSoccer
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.Text
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import nl.jordy.iptv.data.home.BioscoopModus
+import nl.jordy.iptv.data.home.BioscoopSettings
+import nl.jordy.iptv.data.home.BioscoopStore
+import nl.jordy.iptv.data.home.HomeAssistant
+import nl.jordy.iptv.data.home.HomeAssistantLogin
+import nl.jordy.iptv.data.home.HomeDevice
+import nl.jordy.iptv.data.home.MoodSettings
+import nl.jordy.iptv.data.home.WatchMood
+import nl.jordy.iptv.ui.components.ListItemSurface
+import nl.jordy.iptv.ui.components.PrimaryButton
+import nl.jordy.iptv.ui.components.SecondaryButton
+import nl.jordy.iptv.ui.components.TvTextField
+import nl.jordy.iptv.ui.components.ignoreHeldKey
+import nl.jordy.iptv.ui.theme.SurfaceColor
+import nl.jordy.iptv.ui.theme.TextSecondary
+import javax.inject.Inject
+
+@HiltViewModel
+class BioscoopViewModel @Inject constructor(
+    private val ha: HomeAssistant,
+    private val store: BioscoopStore,
+    private val modus: BioscoopModus,
+) : ViewModel() {
+    val login = ha.login.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    val settings = store.settings.stateIn(viewModelScope, SharingStarted.Eagerly, BioscoopSettings())
+
+    private val _test = MutableStateFlow<String?>(null)
+    /** What the last Test did, or that it is busy. */
+    val test = _test.asStateFlow()
+
+    /** Null when it connected and is saved; else what went wrong. */
+    suspend fun save(login: HomeAssistantLogin): String? = runCatching { ha.save(login) }.exceptionOrNull()?.let { it.message ?: "Verbinden lukte niet." }
+    fun remove() = viewModelScope.launch { ha.clear() }
+
+    /** The pick list for lights or speakers, straight from HA; an error says why it's empty. */
+    suspend fun devices(speakers: Boolean): Result<List<HomeDevice>> = runCatching { if (speakers) ha.speakers() else ha.lights() }
+
+    fun toggleDevice(speakers: Boolean, id: String) = viewModelScope.launch { store.toggle(speakers, id) }
+
+    fun toggleOn(mood: WatchMood) = viewModelScope.launch { store.update(mood) { it.copy(on = !it.on) } }
+    fun cycleStart(mood: WatchMood) = viewModelScope.launch { store.update(mood) { it.copy(start = MoodSettings.next(MoodSettings.START_CHOICES, it.start)) } }
+    fun cyclePause(mood: WatchMood) = viewModelScope.launch { store.update(mood) { it.copy(pause = MoodSettings.next(MoodSettings.PAUSE_CHOICES, it.pause)) } }
+    fun toggleMusic(mood: WatchMood) = viewModelScope.launch { store.update(mood) { it.copy(music = !it.music) } }
+
+    fun runTest() = viewModelScope.launch {
+        if (_test.value == BUSY) return@launch
+        _test.value = BUSY
+        _test.value = runCatching { modus.test() }.getOrElse { it.message ?: "Testen lukte niet." }
+    }
+
+    companion object {
+        const val BUSY = "Bezig: de lampen dimmen even…"
+    }
+}
+
+/** The left pane's line for Bioscoopmodus. */
+fun bioscoopSummary(login: HomeAssistantLogin?, s: BioscoopSettings): String = when {
+    login == null -> "Niet ingesteld"
+    s.lights.isEmpty() && s.speakers.isEmpty() -> "Kies lampen"
+    else -> WatchMood.entries.filter { s.of(it).on }.joinToString(" · ") { it.title }.ifEmpty { "Alles uit" }
+}
+
+/**
+ * Instellingen → Bioscoopmodus: the Home Assistant link, this tv's lights and speakers, and per kind of
+ * watching what happens at start and pause. [top] goes on the first row, as in every section.
+ */
+@Composable
+fun BioscoopRows(top: Modifier, vm: BioscoopViewModel) {
+    val login by vm.login.collectAsStateWithLifecycle()
+    val s by vm.settings.collectAsStateWithLifecycle()
+    val test by vm.test.collectAsStateWithLifecycle()
+    var editLogin by remember { mutableStateOf(false) }
+    var pick by remember { mutableStateOf<Boolean?>(null) } // true = speakers, false = lights
+
+    SettingRow(
+        "Home Assistant",
+        "Lampen en muziek bij het kijken, voor deze tv. Er gaat niets naar HA over wat er speelt.",
+        leading = Icons.Filled.Home,
+        value = login?.url?.substringAfter("://") ?: "Niet ingesteld",
+        onClick = { editLogin = true },
+        modifier = top,
+    )
+    if (login != null) {
+        SettingRow(
+            "Lampen",
+            "BUIS dimt alleen lampen die aan staan, en zet ze daarna terug zoals ze waren.",
+            leading = Icons.Filled.Lightbulb,
+            value = count(s.lights.size, "lamp", "lampen"),
+            onClick = { pick = false },
+        )
+        SettingRow("Speakers", leading = Icons.Filled.Speaker, value = count(s.speakers.size, "speaker", "speakers"), onClick = { pick = true })
+        WatchMood.entries.forEach { mood ->
+            val m = s.of(mood)
+            Header(mood.title, if (mood == WatchMood.SPORT) "Live zenders met sport, zoals F1, Viaplay, ESPN of voetbal." else null)
+            SettingRow(
+                if (mood == WatchMood.FILM) "Bioscoopmodus" else "Sportmodus",
+                leading = if (mood == WatchMood.FILM) Icons.Filled.Movie else Icons.Filled.SportsSoccer,
+                toggle = m.on,
+                onClick = { vm.toggleOn(mood) },
+            )
+            if (m.on) {
+                SettingRow("Lampen bij start", leading = Icons.Filled.PlayArrow, value = MoodSettings.startLabel(m.start), onClick = { vm.cycleStart(mood) })
+                SettingRow("Lampen bij pauze", leading = Icons.Filled.Pause, value = MoodSettings.pauseLabel(m.pause), onClick = { vm.cyclePause(mood) })
+                SettingRow("Muziek pauzeren", "Speelt daarna weer verder.", leading = Icons.Filled.MusicNote, toggle = m.music, onClick = { vm.toggleMusic(mood) })
+            }
+        }
+        Header("Proberen")
+        SettingRow(
+            "Testen",
+            test ?: "Dimt de gekozen lampen drie seconden en zet ze terug.",
+            leading = Icons.Filled.Tune,
+            onClick = vm::runTest,
+        )
+    }
+
+    if (editLogin) HomeAssistantDialog(
+        current = login,
+        onSave = vm::save,
+        onRemove = { vm.remove(); editLogin = false },
+        onDismiss = { editLogin = false },
+    )
+    pick?.let { speakers ->
+        DevicePickDialog(
+            title = if (speakers) "Speakers" else "Lampen",
+            load = { vm.devices(speakers) },
+            selected = if (speakers) s.speakers else s.lights,
+            onToggle = { vm.toggleDevice(speakers, it) },
+            onDismiss = { pick = null },
+        )
+    }
+}
+
+private fun count(n: Int, one: String, many: String) = when (n) {
+    0 -> "Kies"
+    1 -> "1 $one"
+    else -> "$n $many"
+}
+
+/**
+ * Home Assistant's address and a long-lived token (HA → your profile → Beveiliging → Langdurige
+ * toegangstokens). Saving connects first, so a typo shows here. [onSave] returns what went wrong, or null.
+ */
+@Composable
+private fun HomeAssistantDialog(
+    current: HomeAssistantLogin?,
+    onSave: suspend (HomeAssistantLogin) -> String?,
+    onRemove: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var url by remember { mutableStateOf(current?.url ?: "http://homeassistant.local:8123") }
+    var token by remember { mutableStateOf(current?.token.orEmpty()) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val first = remember { FocusRequester() }
+    val saveButton = remember { FocusRequester() }
+    fun complete() = url.isNotBlank() && token.isNotBlank()
+    fun save() {
+        if (busy || !complete()) return
+        busy = true
+        error = null
+        scope.launch {
+            error = onSave(HomeAssistantLogin(url, token))
+            busy = false
+            if (error == null) onDismiss()
+        }
+    }
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            Modifier.ignoreHeldKey().background(SurfaceColor, RoundedCornerShape(16.dp)).padding(32.dp).width(560.dp),
+            verticalArrangement = Arrangement.spacedBy(20.dp),
+        ) {
+            Text("Home Assistant", style = MaterialTheme.typography.headlineMedium)
+            Text(
+                "De token maak je in Home Assistant: je profiel, Beveiliging, Langdurige toegangstokens. " +
+                    "Plakken gaat het makkelijkst met het toetsenbord van de Google TV-app op je telefoon.",
+                style = MaterialTheme.typography.bodyLarge,
+                color = TextSecondary,
+            )
+            TvTextField("Adres", url, { url = it }, Modifier.focusRequester(first), keyboardType = KeyboardType.Uri)
+            // Down from the token goes to Opslaan: the wide field sits closer to Annuleren's middle.
+            TvTextField("Token", token, { token = it }, Modifier.focusProperties { down = saveButton }, password = true, imeAction = ImeAction.Done, onImeAction = ::save)
+            Text(error ?: if (busy) "Verbinden…" else "", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                PrimaryButton("Opslaan", ::save, Modifier.focusRequester(saveButton), enabled = !busy && complete())
+                if (current != null) SecondaryButton("Verwijderen", onRemove)
+                SecondaryButton("Annuleren", onDismiss)
+            }
+        }
+    }
+    LaunchedEffect(Unit) { first.requestFocus() }
+}
+
+/** Lights or speakers from Home Assistant, by room; OK ticks one on or off. */
+@Composable
+private fun DevicePickDialog(
+    title: String,
+    load: suspend () -> Result<List<HomeDevice>>,
+    selected: Set<String>,
+    onToggle: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var devices by remember { mutableStateOf<List<HomeDevice>?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val first = remember { FocusRequester() }
+    val done = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        load().onSuccess { devices = it }.onFailure { error = it.message ?: "Ophalen lukte niet."; devices = emptyList() }
+    }
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            Modifier.background(SurfaceColor, RoundedCornerShape(16.dp)).padding(32.dp).width(480.dp).heightIn(max = 520.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(title, style = MaterialTheme.typography.headlineMedium)
+            when {
+                devices == null -> Text("Ophalen uit Home Assistant…", color = TextSecondary)
+                error != null -> Text(error!!, color = TextSecondary)
+                devices!!.isEmpty() -> Text("Home Assistant heeft er geen.", color = TextSecondary)
+            }
+            LazyColumn(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                itemsIndexed(devices.orEmpty()) { i, d ->
+                    ListItemSurface(
+                        text = d.label,
+                        selected = d.id in selected,
+                        checked = d.id in selected,
+                        onClick = { onToggle(d.id) },
+                        modifier = if (i == 0) Modifier.focusRequester(first) else Modifier,
+                    )
+                }
+            }
+            PrimaryButton("Klaar", onDismiss, modifier = Modifier.focusRequester(done))
+        }
+    }
+    LaunchedEffect(devices) {
+        val list = devices ?: return@LaunchedEffect
+        // One frame first: the list's first row only exists once the LazyColumn laid it out.
+        withFrameNanos { }
+        runCatching { if (list.isNotEmpty()) first.requestFocus() else done.requestFocus() }
+    }
+}

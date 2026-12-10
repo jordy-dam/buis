@@ -18,6 +18,9 @@ enum class WatchKind(val label: String) {
         private val news = Regex("\\b(NEWS|NIEUWS|NOS|CNN|RTL ?Z|JOURNAAL|BNR|EURONEWS|ALJAZEERA|AL JAZEERA)\\b", RegexOption.IGNORE_CASE)
         private val kids = Regex("\\b(KIDS?|NICK(ELODEON)?|NICK JR|DISNEY|CARTOON|JUNIOR|BABY ?TV|ZAPP|ZAPPELIN|PEUTER|BOOMERANG|CARTOONITO|PIXAR|PBS KIDS)\\b", RegexOption.IGNORE_CASE)
 
+        /** A live channel's name plus its category's name says sport: the Bioscoopmodus uses the same words. */
+        fun isSport(text: String) = sport.containsMatchIn(text)
+
         /** [categoryName] is the live category's name ("┃NL┃ SPORT"), when known. */
         fun of(r: WatchLogEntity, categoryName: String?): WatchKind = when (r.type) {
             ContentType.MOVIE -> FILMS
