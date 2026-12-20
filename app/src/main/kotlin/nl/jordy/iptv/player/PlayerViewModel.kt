@@ -1,7 +1,6 @@
 package nl.jordy.iptv.player
 
 import nl.jordy.iptv.data.home.BioscoopModus
-import nl.jordy.iptv.data.home.WatchMood
 import nl.jordy.iptv.data.repo.WatchKind
 import android.content.Context
 import android.os.SystemClock
@@ -229,17 +228,11 @@ class PlayerViewModel @Inject constructor(
 
             override fun onPlaybackStateChanged(state: Int) {
                 _state.update { it.copy(buffering = state == Player.STATE_BUFFERING) }
-                // A film that ended puts the lights back; episodes wait for the player to close, so
-                // the next one doesn't flicker them.
-                if (state == Player.STATE_ENDED && route.kind == PlayerRoute.Kind.MOVIE) bioscoop.stop(this@PlayerViewModel)
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 if (isPlaying) playbackStarted = true
-                if (isPlaying && !bioscoopStarted) {
-                    bioscoopStarted = true
-                    bioscoop.start(this@PlayerViewModel, mood())
-                }
+                if (isPlaying) bioscoopStarted = true
                 if (isPlaying && isLive && _state.value.catchup == null) {
                     liveStarted = true
                     if (_state.value.reconnecting) _state.update { it.copy(reconnecting = false) }
@@ -249,7 +242,7 @@ class PlayerViewModel @Inject constructor(
             // Paused in live: from here it's behind on purpose, and the bar offers "Terug naar live".
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
                 // Any pause counts, the pauzemoment's too; buffering doesn't change playWhenReady.
-                if (bioscoopStarted) if (playWhenReady) bioscoop.resume(this@PlayerViewModel) else bioscoop.pause(this@PlayerViewModel)
+                if (bioscoopStarted) if (playWhenReady) bioscoop.resume() else bioscoop.pause()
                 if (isLive && !playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST && _state.value.catchup == null) {
                     _state.update { it.copy(replaying = true) }
                 }
@@ -289,7 +282,6 @@ class PlayerViewModel @Inject constructor(
                 liveSources = LiveSources(base, c)
                 swaps = runCatching { channelHealth.swapMap() }.getOrDefault(emptyMap())
                 categoryCountries = db.catalog().liveCategoryCountries().associate { it.id to it.country }
-                categoryNames = runCatching { db.catalog().liveCategoryNames().associate { it.id to it.name } }.getOrDefault(emptyMap())
                 channels = loadZapList()
                 channelIndex = channels.indexOfFirst { it.streamId == route.id }
                 val channel = channels.getOrNull(channelIndex)
@@ -394,8 +386,6 @@ class PlayerViewModel @Inject constructor(
         reconnectJob?.cancel()
         reconnect = LiveReconnect()
         liveStarted = false
-        // Each channel decides again: from sport to the news ends the Bioscoopmodus.
-        bioscoopStarted = false
         liveStreamId = streamId
         playedStreamId = played
         healthStart(played)
@@ -434,19 +424,10 @@ class PlayerViewModel @Inject constructor(
 
     private var startFromBeginning = isLive && route.fromStart
 
-    // Bioscoopmodus
+    // Kijkmodus: BUIS on screen dims the room (MainActivity); a player only adds its pauses.
 
-    /** Set at the first frame playing after a start or a zap, so pauses before that don't count. */
+    /** Set at the first frame playing, so a pause before that (loading) doesn't count. */
     private var bioscoopStarted = false
-    private var categoryNames: Map<String, String> = emptyMap()
-
-    /** Films and episodes are FILM; a live channel is SPORT by its name and category, else nothing. */
-    private fun mood(): WatchMood? {
-        if (!isLive) return WatchMood.FILM
-        val channel = channels.firstOrNull { it.streamId == liveStreamId }
-        val text = "${channel?.name ?: _state.value.title} ${(channel?.categoryId ?: zapCategory)?.let { categoryNames[it] }.orEmpty()}"
-        return if (WatchKind.isSport(text)) WatchMood.SPORT else null
-    }
 
     // Vanaf begin
 
@@ -1197,7 +1178,8 @@ class PlayerViewModel @Inject constructor(
     }
 
     override fun onCleared() {
-        bioscoop.stop(this)
+        // Closed while paused: still in BUIS, so back to the Kijkmodus.
+        bioscoop.resume()
         // Only if no newer player took over already (a reminder swaps one player for the next).
         watchItem?.takeIf { it.type == ContentType.LIVE }?.let { watchLog.onAir.compareAndSet(it.itemId, null) }
         healthEnd()

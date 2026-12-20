@@ -620,7 +620,7 @@ private enum class Section(val title: String, val icon: androidx.compose.ui.grap
     FOLLOWING("Volgen", Icons.Filled.Visibility),
     REST("Pauze en bedtijd", Icons.Filled.Bedtime),
     CATALOG("Catalogus en gids", Icons.Filled.EventNote),
-    HOME("Bioscoopmodus", Icons.Filled.Theaters),
+    HOME("Kijkmodus", Icons.Filled.Theaters),
     ACCOUNT("Abonnement", Icons.Filled.AccountCircle),
     DEV("Ontwikkeling", Icons.Filled.BugReport),
 }

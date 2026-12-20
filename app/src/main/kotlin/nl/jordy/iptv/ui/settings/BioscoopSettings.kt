@@ -18,7 +18,7 @@ import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Speaker
-import androidx.compose.material.icons.filled.SportsSoccer
+import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -53,9 +53,7 @@ import nl.jordy.iptv.data.home.BioscoopStore
 import nl.jordy.iptv.data.home.HomeAssistant
 import nl.jordy.iptv.data.home.HomeAssistantLogin
 import nl.jordy.iptv.data.home.HomeDevice
-import nl.jordy.iptv.data.home.MoodSettings
 import nl.jordy.iptv.data.home.PickList
-import nl.jordy.iptv.data.home.WatchMood
 import nl.jordy.iptv.ui.components.ListItemSurface
 import nl.jordy.iptv.ui.components.PrimaryButton
 import nl.jordy.iptv.ui.components.SecondaryButton
@@ -79,7 +77,10 @@ class BioscoopViewModel @Inject constructor(
     val test = _test.asStateFlow()
 
     /** Null when it connected and is saved; else what went wrong. */
-    suspend fun save(login: HomeAssistantLogin): String? = runCatching { ha.save(login) }.exceptionOrNull()?.let { it.message ?: "Verbinden lukte niet." }
+    suspend fun save(login: HomeAssistantLogin): String? =
+        runCatching { ha.save(login) }.exceptionOrNull()?.let { it.message ?: "Verbinden lukte niet." }
+            // Connected: we're in BUIS, so the Kijkmodus starts now rather than at the next visit.
+            ?: null.also { modus.start() }
     fun remove() = viewModelScope.launch { ha.clear() }
 
     /** The pick list for lights or speakers, straight from HA; an error says why it's empty. */
@@ -89,11 +90,17 @@ class BioscoopViewModel @Inject constructor(
     /** A whole room's lamps on or off with one OK. */
     fun setRoom(list: PickList, ids: Collection<String>, on: Boolean) = viewModelScope.launch { store.setMany(list, ids, on) }
 
-    fun toggleOn(mood: WatchMood) = viewModelScope.launch { store.update(mood) { it.copy(on = !it.on) } }
-    fun cycleStart(mood: WatchMood) = viewModelScope.launch { store.update(mood) { it.copy(start = MoodSettings.next(MoodSettings.START_CHOICES, it.start)) } }
-    fun cyclePause(mood: WatchMood) = viewModelScope.launch { store.update(mood) { it.copy(pause = MoodSettings.next(MoodSettings.PAUSE_CHOICES, it.pause)) } }
-    fun cycleAmbientLevel() = viewModelScope.launch { store.cycleAmbientLevel() }
-    fun toggleMusic(mood: WatchMood) = viewModelScope.launch { store.update(mood) { it.copy(music = !it.music) } }
+    /** On: the room goes into the Kijkmodus now (we're in BUIS); off: everything back now. */
+    fun toggleOn() = viewModelScope.launch {
+        val on = !settings.value.on
+        store.update { it.copy(on = on) }
+        if (on) modus.start() else modus.end()
+    }
+    fun cycleStart() = viewModelScope.launch { store.update { it.copy(start = BioscoopSettings.next(BioscoopSettings.START_CHOICES, it.start)) } }
+    fun cyclePause() = viewModelScope.launch { store.update { it.copy(pause = BioscoopSettings.next(BioscoopSettings.PAUSE_CHOICES, it.pause)) } }
+    fun cycleNight() = viewModelScope.launch { store.update { it.copy(nightFrom = BioscoopSettings.next(BioscoopSettings.NIGHT_CHOICES, it.nightFrom)) } }
+    fun cycleAmbientLevel() = viewModelScope.launch { store.update { it.copy(ambientLevel = BioscoopSettings.next(BioscoopSettings.AMBIENT_CHOICES, it.ambientLevel)) } }
+    fun toggleMusic() = viewModelScope.launch { store.update { it.copy(music = !it.music) } }
 
     fun runTest() = viewModelScope.launch {
         if (_test.value == BUSY) return@launch
@@ -102,20 +109,22 @@ class BioscoopViewModel @Inject constructor(
     }
 
     companion object {
-        const val BUSY = "Bezig: de lampen dimmen even…"
+        const val BUSY = "Bezig met de lampen…"
     }
 }
 
-/** The left pane's line for Bioscoopmodus. */
+/** The left pane's line for Kijkmodus. */
 fun bioscoopSummary(login: HomeAssistantLogin?, s: BioscoopSettings): String = when {
     login == null -> "Niet ingesteld"
     s.lights.isEmpty() && s.speakers.isEmpty() -> "Kies lampen"
-    else -> WatchMood.entries.filter { s.of(it).on }.joinToString(" · ") { it.title }.ifEmpty { "Alles uit" }
+    !s.on -> "Uit"
+    s.nightFrom == BioscoopSettings.NIGHT_OFF -> "Aan"
+    else -> "Aan · nachtrust vanaf %02d:00".format(s.nightFrom)
 }
 
 /**
- * Instellingen → Bioscoopmodus: the Home Assistant link, this tv's lights and speakers, and per kind of
- * watching what happens at start and pause. [top] goes on the first row, as in every section.
+ * Instellingen → Kijkmodus: the Home Assistant link, this tv's lamps and speakers, and what happens while
+ * BUIS is on screen, at a pause and at night. [top] goes on the first row, as in every section.
  */
 @Composable
 fun BioscoopRows(top: Modifier, vm: BioscoopViewModel) {
@@ -127,7 +136,7 @@ fun BioscoopRows(top: Modifier, vm: BioscoopViewModel) {
 
     SettingRow(
         "Home Assistant",
-        "Lampen en muziek bij het kijken, voor deze tv. Er gaat niets naar HA over wat er speelt.",
+        "Lampen en muziek zolang BUIS in beeld is, voor deze tv. Er gaat niets naar HA over wat er speelt.",
         leading = Icons.Filled.Home,
         value = login?.url?.substringAfter("://") ?: "Niet ingesteld",
         onClick = { editLogin = true },
@@ -142,38 +151,37 @@ fun BioscoopRows(top: Modifier, vm: BioscoopViewModel) {
             onClick = { pick = PickList.LIGHTS },
         )
         SettingRow("Speakers", leading = Icons.Filled.Speaker, value = count(s.speakers.size, "speaker", "speakers"), onClick = { pick = PickList.SPEAKERS })
-        WatchMood.entries.forEach { mood ->
-            val m = s.of(mood)
-            Header(mood.title, if (mood == WatchMood.SPORT) "Live zenders met sport, zoals F1, Viaplay, ESPN of voetbal." else null)
+        Header("Kijkmodus", "Zodra BUIS in beeld komt. Ga je naar Home, een andere app of zet je de tv uit, dan gaat alles terug.")
+        SettingRow("Kijkmodus", leading = Icons.Filled.Movie, toggle = s.on, onClick = vm::toggleOn)
+        if (s.on) {
+            SettingRow("Lampen-stand", leading = Icons.Filled.PlayArrow, value = BioscoopSettings.startLabel(s.start), onClick = vm::cycleStart)
+            SettingRow("Lampen bij pauze", leading = Icons.Filled.Pause, value = BioscoopSettings.pauseLabel(s.pause), onClick = vm::cyclePause)
             SettingRow(
-                if (mood == WatchMood.FILM) "Bioscoopmodus" else "Sportmodus",
-                leading = if (mood == WatchMood.FILM) Icons.Filled.Movie else Icons.Filled.SportsSoccer,
-                toggle = m.on,
-                onClick = { vm.toggleOn(mood) },
+                "Sfeerlicht",
+                "Gaat aan, ook als hij uit stond, zoals een ledstrip achter de tv. Daarna weer zoals het was.",
+                leading = Icons.Filled.Lightbulb,
+                value = if (s.ambient.isEmpty()) "Geen" else count(s.ambient.size, "lamp", "lampen"),
+                onClick = { pick = PickList.AMBIENT },
             )
-            if (m.on) {
-                SettingRow("Lampen bij start", leading = Icons.Filled.PlayArrow, value = MoodSettings.startLabel(m.start), onClick = { vm.cycleStart(mood) })
-                SettingRow("Lampen bij pauze", leading = Icons.Filled.Pause, value = MoodSettings.pauseLabel(m.pause), onClick = { vm.cyclePause(mood) })
-                if (mood == WatchMood.FILM) SettingRow(
-                    "Sfeerlicht",
-                    "Gaat aan, ook als hij uit stond, zoals een ledstrip achter de tv. Daarna weer zoals het was.",
-                    leading = Icons.Filled.Lightbulb,
-                    value = if (s.ambient.isEmpty()) "Geen" else count(s.ambient.size, "lamp", "lampen"),
-                    onClick = { pick = PickList.AMBIENT },
-                )
-                if (mood == WatchMood.FILM && s.ambient.isNotEmpty()) SettingRow(
-                    "Sfeerlicht-stand",
-                    leading = Icons.Filled.Tune,
-                    value = "${s.ambientLevel} %",
-                    onClick = vm::cycleAmbientLevel,
-                )
-                SettingRow("Muziek pauzeren", "Speelt daarna weer verder.", leading = Icons.Filled.MusicNote, toggle = m.music, onClick = { vm.toggleMusic(mood) })
-            }
+            if (s.ambient.isNotEmpty()) SettingRow(
+                "Sfeerlicht-stand",
+                leading = Icons.Filled.Tune,
+                value = "${s.ambientLevel} %",
+                onClick = vm::cycleAmbientLevel,
+            )
+            SettingRow("Muziek pauzeren", "Speelt daarna weer verder.", leading = Icons.Filled.MusicNote, toggle = s.music, onClick = vm::toggleMusic)
+            SettingRow(
+                "Nachtrust",
+                "Verlaat je BUIS 's avonds laat, dan blijft alles zo: de lampen gaan niet terug en de muziek gaat niet weer aan. Tot 06:00.",
+                leading = Icons.Filled.Bedtime,
+                value = BioscoopSettings.nightLabel(s.nightFrom),
+                onClick = vm::cycleNight,
+            )
         }
         Header("Proberen")
         SettingRow(
             "Testen",
-            test ?: "Doet drie seconden wat een film doet met de lampen, en zet ze terug.",
+            test ?: "Zet de lampen opnieuw volgens deze instellingen.",
             leading = Icons.Filled.Tune,
             onClick = vm::runTest,
         )

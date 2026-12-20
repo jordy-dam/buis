@@ -43,6 +43,7 @@ class MainActivity : ComponentActivity() {
     @Inject lateinit var guide: EpgGuide
     @Inject lateinit var calendars: CalendarRepository
     @Inject lateinit var catalog: nl.jordy.iptv.data.sync.CatalogRefresh
+    @Inject lateinit var kijkmodus: nl.jordy.iptv.data.home.BioscoopModus
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -73,6 +74,13 @@ class MainActivity : ComponentActivity() {
         guide.refreshIfStale()
         calendars.refreshIfStale()
         catalog.refreshIfStale()
+        // BUIS on screen is the Kijkmodus: lamps down, music off, until BUIS leaves the screen.
+        kijkmodus.enter()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        kijkmodus.leave(recreating = isChangingConfigurations)
     }
 }
 
