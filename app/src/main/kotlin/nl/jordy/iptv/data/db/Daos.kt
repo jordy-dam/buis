@@ -480,6 +480,14 @@ data class FollowMatchRow(
     val logoUrl: String?,
 )
 
+@Dao
+interface WaitDao {
+    @Upsert suspend fun upsert(wait: WaitEntity)
+    @Query("SELECT * FROM wait WHERE profileId = :profileId ORDER BY addedAt") fun observe(profileId: Long): Flow<List<WaitEntity>>
+    @Query("SELECT * FROM wait WHERE foundId IS NULL") suspend fun open(): List<WaitEntity>
+    @Query("DELETE FROM wait WHERE profileId = :profileId AND term = :term") suspend fun delete(profileId: Long, term: String)
+}
+
 /** Per profile, like favourites. */
 @Dao
 interface FollowDao {

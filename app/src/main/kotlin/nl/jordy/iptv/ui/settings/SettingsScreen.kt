@@ -176,7 +176,12 @@ class SettingsViewModel @Inject constructor(
     private val openSubtitles: OpenSubtitles,
     private val liveDelayStore: LiveDelayStore,
     private val idleStore: nl.jordy.iptv.data.settings.IdleTestbeeldStore,
+    private val waitRepo: nl.jordy.iptv.data.repo.WaitRepository,
 ) : ViewModel() {
+    /** "Laat weten als hij er is": searches this profile waits for, set from Zoeken. */
+    val waits = waitRepo.waits.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    fun stopWaiting(term: String) = viewModelScope.launch { waitRepo.remove(term) }
+
     /** Debug builds: the screensaver's posters, for its preview. */
     suspend fun dreamPosters() = posters.load()
 
@@ -371,6 +376,7 @@ fun SettingsScreen(onRefreshCatalog: () -> Unit, onLoggedOut: () -> Unit, onEdit
     val openSubtitlesLogin by vm.openSubtitlesLogin.collectAsStateWithLifecycle()
     val liveDelay by vm.liveDelay.collectAsStateWithLifecycle()
     val liveDelaySummary by vm.liveDelaySummary.collectAsStateWithLifecycle()
+    val waits by vm.waits.collectAsStateWithLifecycle()
     val idleMinutes by vm.idleMinutes.collectAsStateWithLifecycle()
 
     // Two panes, like the tv's own settings: the sections on the left, each with a line saying how
@@ -486,6 +492,16 @@ fun SettingsScreen(onRefreshCatalog: () -> Unit, onLoggedOut: () -> Unit, onEdit
                         toggle = prefs.autoSwitch,
                         onClick = vm::toggleAutoSwitch,
                     )
+                    // Set from Zoeken ("Laat weten als hij er is"); OK stops waiting.
+                    waits.forEach { w ->
+                        SettingRow(
+                            "Wachten op \"${w.term}\"",
+                            if (w.foundId == null) "Nog niet binnen. BUIS kijkt na elke catalogusvernieuwing." else "Binnen: ${w.foundTitle}",
+                            leading = Icons.Filled.HourglassEmpty,
+                            value = "Weghalen",
+                            onClick = { vm.stopWaiting(w.term) },
+                        )
+                    }
                 }
                 Section.REST -> {
                     SettingRow("Slaaptimer", leading = Icons.Filled.Snooze, value = if (prefs.sleepMinutes == 0) "Uit" else "${prefs.sleepMinutes} min", onClick = vm::cycleSleepTimer, modifier = top)

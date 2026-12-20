@@ -230,4 +230,34 @@ class CatalogSyncTest {
         assertEquals("b", db.catalog().movie(1)?.categoryId)
         assertEquals(1, db.catalog().movieCount())
     }
+
+    /** "Laat weten als hij er is" end to end: a wait set before the film is in the catalog finds it after the next sync. */
+    @Test fun `a wait finds a film that arrives with a later sync, not the one that was already there`() = kotlinx.coroutines.test.runTest {
+        responses["get_vod_categories"] = categories("c1")
+        responses["get_vod_streams"] = """[{"stream_id":10,"name":"NL | The Painter (2024)","category_id":"c1","container_extension":"mkv"}]"""
+        sync.run(creds)
+        val profileId = db.profiles().insert(nl.jordy.iptv.data.db.ProfileEntity(name = "Jordy", avatar = 0))
+        val before = db.search().match("the* painter*", emptyList(), 600)
+        val known = nl.jordy.iptv.data.repo.Waits.known(before, nl.jordy.iptv.data.repo.identities(db, before))
+        db.waits().upsert(nl.jordy.iptv.data.db.WaitEntity(profileId, "The Painter", 0, known))
+        nl.jordy.iptv.data.repo.WaitCheck(db).run()
+        org.junit.Assert.assertNull("the 2024 film was there already", db.waits().open().single().foundId)
+
+        // An English version of the 2024 film arrives first: a version of what was there, no reason to call.
+        responses["get_vod_streams"] = """[{"stream_id":10,"name":"NL | The Painter (2024)","category_id":"c1","container_extension":"mkv"},""" +
+            """{"stream_id":11,"name":"EN | The Painter (2024)","category_id":"c1","container_extension":"mkv"}]"""
+        sync.run(creds)
+        nl.jordy.iptv.data.repo.WaitCheck(db).run()
+        org.junit.Assert.assertNull("a new version of the 2024 film", db.waits().open().single().foundId)
+
+        responses["get_vod_streams"] = """[{"stream_id":10,"name":"NL | The Painter (2024)","category_id":"c1","container_extension":"mkv"},""" +
+            """{"stream_id":11,"name":"EN | The Painter (2024)","category_id":"c1","container_extension":"mkv"},""" +
+            """{"stream_id":99,"name":"NL | The Painter (2027)","category_id":"c1","container_extension":"mkv"}]"""
+        sync.run(creds)
+        nl.jordy.iptv.data.repo.WaitCheck(db).run()
+        org.junit.Assert.assertEquals(emptyList<Any>(), db.waits().open())
+        val found = db.waits().observe(profileId).first().single()
+        assertEquals(99, found.foundId)
+        assertEquals("MOVIE", found.foundType)
+    }
 }

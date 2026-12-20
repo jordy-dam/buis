@@ -332,6 +332,28 @@ data class FollowEntity(
 )
 
 /**
+ * "Laat weten als hij er is": a search that found no film or series yet ("The Painter"). After every catalog
+ * sync the term is searched again; a film or series that wasn't there when the wait started ([known] holds
+ * what was, as "MOVIE:123,SERIES:45") is [found]. The wait goes once the profile has seen the card.
+ */
+@Entity(
+    tableName = "wait",
+    primaryKeys = ["profileId", "term"],
+    foreignKeys = [ForeignKey(ProfileEntity::class, ["id"], ["profileId"], onDelete = ForeignKey.CASCADE)],
+)
+data class WaitEntity(
+    val profileId: Long,
+    val term: String,
+    val addedAt: Long,
+    val known: String,
+    /** "MOVIE" or "SERIES", null while still waiting. */
+    val foundType: String? = null,
+    val foundId: Int? = null,
+    val foundTitle: String? = null,
+    val foundImage: String? = null,
+)
+
+/**
  * A reminder for one programme on one channel ("this match, tonight"), set from the channel's guide.
  * Unlike a [FollowEntity] term it never matches anything else; it's removed once the programme is over.
  */

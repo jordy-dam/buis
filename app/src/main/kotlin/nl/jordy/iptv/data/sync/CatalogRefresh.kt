@@ -24,6 +24,7 @@ class CatalogRefresh @Inject constructor(
     private val credentials: CredentialStore,
     private val db: AppDatabase,
     private val guide: EpgGuide,
+    private val waits: nl.jordy.iptv.data.repo.WaitRepository,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     @Volatile private var lastAttempt = 0L
@@ -43,6 +44,8 @@ class CatalogRefresh @Inject constructor(
                     Log.i(TAG, "catalog sync ${System.currentTimeMillis() - started} ms, changed ${it.changed}, removed ${it.removed}")
                     // New or changed channels may carry new EPG ids: rebuild the guide with them.
                     if (it.touched(ContentType.LIVE)) guide.refresh()
+                    // "Laat weten als hij er is": what arrived may be what someone waits for.
+                    if (it.touched(ContentType.MOVIE) || it.touched(ContentType.SERIES)) runCatching { waits.check() }
                 }
                 .onFailure { Log.w(TAG, "catalog sync failed: ${it.javaClass.simpleName}") }
         }
