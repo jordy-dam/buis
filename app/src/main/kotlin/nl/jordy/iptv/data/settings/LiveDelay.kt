@@ -24,7 +24,10 @@ import javax.inject.Singleton
 enum class LiveDelay(val label: String, val offsetMs: Long) {
     KORT("Kort", 10_000),
     NORMAAL("Normaal", 20_000),
-    VEILIG("Veilig", 30_000);
+    VEILIG("Veilig", 30_000),
+
+    /** For channels where Veilig still stalls: one more segment of margin, 10 s further behind live. */
+    RUIM("Ruim", 40_000);
 
     /**
      * What the player is asked for. Without a clock ExoPlayer starts at the beginning of the segment the
@@ -37,7 +40,7 @@ enum class LiveDelay(val label: String, val offsetMs: Long) {
     /** In Instellingen: each OK the next one, round. */
     fun next() = entries[(ordinal + 1) % entries.size]
 
-    /** After stalling: one step more margin, Veilig stays Veilig. */
+    /** After stalling: one step more margin, Ruim stays Ruim. */
     fun safer() = entries[minOf(ordinal + 1, entries.lastIndex)]
 
     companion object {
@@ -48,7 +51,7 @@ enum class LiveDelay(val label: String, val offsetMs: Long) {
 
 /**
  * The Live-vertraging the player uses while it's open: the setting to begin with, and after [STEP_STALLS]
- * stalls at one of them, one step safer (Kort → Normaal → Veilig). The setting itself stays as chosen.
+ * stalls at one of them, one step safer (Kort → Normaal → Veilig → Ruim). The setting itself stays as chosen.
  * Time comes in from outside, like the player's other timers.
  */
 class LiveDelayStepper(start: LiveDelay) {

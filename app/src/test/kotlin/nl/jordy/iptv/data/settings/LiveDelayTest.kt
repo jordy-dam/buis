@@ -15,7 +15,8 @@ class LiveDelayTest {
     @Test fun `stalling steps Kort to Normaal to Veilig and no further`() {
         assertEquals(LiveDelay.NORMAAL, LiveDelay.KORT.safer())
         assertEquals(LiveDelay.VEILIG, LiveDelay.NORMAAL.safer())
-        assertEquals(LiveDelay.VEILIG, LiveDelay.VEILIG.safer())
+        assertEquals(LiveDelay.RUIM, LiveDelay.VEILIG.safer())
+        assertEquals(LiveDelay.RUIM, LiveDelay.RUIM.safer())
     }
 
     /** Plays [ms], then buffers 4 s (longer than a stall's 3 s), [n] times. */
@@ -30,7 +31,7 @@ class LiveDelayTest {
         return left to t
     }
 
-    @Test fun `on Kort, two stalls move to Normaal, two more to Veilig, and it stays there`() {
+    @Test fun `on Kort, two stalls move to Normaal, then Veilig, then Ruim, and it stays there`() {
         val s = LiveDelayStepper(LiveDelay.KORT)
         val (first, t) = s.stallTimes(1)
         assertEquals("one stall can be bad luck", LiveDelay.KORT, s.delay)
@@ -42,10 +43,13 @@ class LiveDelayTest {
         val (third, t3) = s.stallTimes(2, t2)
         assertEquals(listOf(LiveDelay.NORMAAL), third)
         assertEquals(LiveDelay.VEILIG, s.delay)
-        val (fourth, _) = s.stallTimes(5, t3)
-        assertEquals(emptyList<LiveDelay>(), fourth)
-        assertEquals(LiveDelay.VEILIG, s.delay)
-        assertEquals("Veilig keeps counting for the week line", 5, s.stalls)
+        val (fourth, t4) = s.stallTimes(2, t3)
+        assertEquals("a channel that stalls on Veilig gets more margin", listOf(LiveDelay.VEILIG), fourth)
+        assertEquals(LiveDelay.RUIM, s.delay)
+        val (fifth, _) = s.stallTimes(5, t4)
+        assertEquals(emptyList<LiveDelay>(), fifth)
+        assertEquals(LiveDelay.RUIM, s.delay)
+        assertEquals("Ruim keeps counting for the week line", 5, s.stalls)
     }
 
     @Test fun `short buffering while starting or zapping is no stall`() {
@@ -55,7 +59,8 @@ class LiveDelayTest {
     }
 
     @Test fun `the setting cycles round so every choice is reachable with OK`() {
-        assertEquals(LiveDelay.KORT, LiveDelay.VEILIG.next())
+        assertEquals(LiveDelay.RUIM, LiveDelay.VEILIG.next())
+        assertEquals(LiveDelay.KORT, LiveDelay.RUIM.next())
     }
 
     @Test fun `sessions add up per mode and the week line says time and stalls`() {
