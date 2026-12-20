@@ -551,6 +551,7 @@ fun PlayerScreen(onExit: () -> Unit, vm: PlayerViewModel = hiltViewModel()) {
                 actions = BarActions(
                     back = { if (live) vm.replay() else vm.seekBy(-10_000) },
                     playPause = vm::togglePause,
+                    play = { vm.player.play() },
                     forward = { vm.seekBy(10_000) },
                     restart = { if (live) vm.watchFromStart() else { vm.seekBy(-vm.player.currentPosition); position = 0 } },
                     toLive = { if (state.catchup != null) vm.backToLive() else vm.goLive() },
@@ -631,6 +632,8 @@ private class ControlFocus {
 private class BarActions(
     val back: () -> Unit,
     val playPause: () -> Unit,
+    /** Play, whatever it was doing: OK on the progress line. */
+    val play: () -> Unit,
     val forward: () -> Unit,
     val restart: () -> Unit,
     val toLive: () -> Unit,
@@ -696,6 +699,11 @@ private fun PlayerBar(
             programme != null -> (if (catchup != null) "Vanaf begin · " else "") + clock.format(Instant.ofEpochSecond(programme.start)) to clock.format(Instant.ofEpochSecond(programme.stop))
             !live && duration > 0 -> formatTime(shown) to formatTime(duration)
             else -> null to null
+        }.let { (f, t) ->
+            // Live: how far behind the provider this channel plays (Instellingen → Kijken → Live-vertraging),
+            // in the middle of the time row, also on a channel without a guide.
+            val delay = state.liveDelay?.takeIf { live && catchup == null }?.let { "Live-vertraging $it" }
+            if (delay == null) f to t else (f?.let { "$it   ·   $delay" } ?: delay) to t
         }
         if (from != null) Row {
             Text(from, style = MaterialTheme.typography.bodyLarge, color = TextSecondary, modifier = Modifier.weight(1f))
@@ -714,7 +722,8 @@ private fun PlayerBar(
                 val step = when { held < 8 -> 10_000L; held < 24 -> 30_000L; else -> 120_000L }
                 onScrub(((scrub ?: position) + if (forward) step else -step).coerceIn(0, duration))
             },
-            onPick = { scrub?.let(actions.seekTo); onScrub(null) },
+            // OK on the line: go there and play, also when it was paused (no detour to the play button).
+            onPick = { scrub?.let(actions.seekTo); onScrub(null); actions.play() },
             modifier = Modifier.focusRequester(buttons.scrub),
         ) else fraction?.let { ProgressBar(it, thickness = 3.dp) }
 

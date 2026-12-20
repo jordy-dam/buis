@@ -82,6 +82,8 @@ data class PlayerUiState(
     val next: EpgEntry? = null,
     /** Live: the channel Left goes back to. */
     val previous: String? = null,
+    /** Live: the Live-vertraging this channel plays at, "Veilig · ca. 30 s", with "deze zender" when it needed more than the setting. */
+    val liveDelay: String? = null,
     val error: String? = null,
     val buffering: Boolean = true,
     /** Episodes: the card for the next one, while it shows. */
@@ -411,6 +413,7 @@ class PlayerViewModel @Inject constructor(
                 title = name, channelNumber = channelIndex.takeIf { it >= 0 }?.plus(1),
                 logoUrl = channels.firstOrNull { c -> c.streamId == streamId }?.logoUrl,
                 previous = history.previous?.name,
+                liveDelay = delayLabel(),
             )
         }
         zapStartedAt = SystemClock.elapsedRealtime()
@@ -1015,6 +1018,8 @@ class PlayerViewModel @Inject constructor(
     private val liveDelay get() = delayStepper.delay
     private var delayCounter = WatchCounter()
 
+    private fun delayLabel() = "${liveDelay.label} · ca. ${liveDelay.offsetMs / 1000} s" + if (liveDelay != delaySetting) " · deze zender" else ""
+
     private fun delayStart(streamId: Int) {
         val start = ChannelDelays.start(delaySetting, ChannelDelays.parse(channelDelays)[streamId], LocalDate.now().toEpochDay())
         if (start != delaySetting) Log.i("LiveDelay", "channel $streamId starts at ${start.label}")
@@ -1025,6 +1030,7 @@ class PlayerViewModel @Inject constructor(
         delayCounter.tick(now, player.isPlaying)
         val left = delayStepper.tick(now, player.isPlaying, player.playbackState == Player.STATE_BUFFERING) ?: return
         Log.i("LiveDelay", "${left.label} stalled ${LiveDelayStepper.STEP_STALLS}×, now ${liveDelay.label}")
+        _state.update { it.copy(liveDelay = delayLabel()) }
         liveDelayStore.record(left, delayCounter.take(), LiveDelayStepper.STEP_STALLS)
         healthId?.let { channelDelayEnded(it, LiveDelayStepper.STEP_STALLS) }
     }
