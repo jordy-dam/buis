@@ -286,6 +286,9 @@ fun PlayerScreen(onExit: () -> Unit, vm: PlayerViewModel = hiltViewModel()) {
     }
     LaunchedEffect(state.error != null) { if (state.error != null && controls) closeControls() }
 
+    val matchFrameRate by vm.matchFrameRate.collectAsStateWithLifecycle()
+    MatchFrameRate(vm.player, matchFrameRate, state.fallbackFps)
+
     // Keep the screen on while something actually plays: without it the Google TV screensaver
     // takes over after its timeout (10 min on the TCL) in the middle of a film. Paused, it may come.
     val view = LocalView.current
