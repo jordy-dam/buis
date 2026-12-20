@@ -66,12 +66,42 @@ class BioscoopTest {
     }
 
     @Test
-    fun `leaving at night puts nothing back, so the Sonos stays quiet`() = runTest {
+    fun `leaving at night puts nothing back, so the Sonos stays quiet, only the sfeerlicht goes off, or the next evening's snapshot would take it as how the room was`() = runTest {
         val b = Bioscoop(house)
         b.enter(settings)
         house.calls.clear()
         b.leave(night = true)
-        assertEquals(emptyList<String>(), house.calls)
+        assertEquals(listOf("lights [light.strip] 0"), house.calls)
+        assertFalse(b.active)
+    }
+
+    @Test
+    fun `HA unreachable at enter, BUIS stays out, and the next enter tries again`() = runTest {
+        val down = object : HomeActions by house {
+            override suspend fun states(ids: Collection<String>): Map<String, String> = throw java.io.IOException("HA down")
+        }
+        val b = Bioscoop(down)
+        runCatching { b.enter(settings) }
+        assertFalse(b.active)
+        val up = Bioscoop(house)
+        up.enter(settings)
+        assertTrue(up.active)
+    }
+
+    @Test
+    fun `a restore that fails keeps the state, so the next leave tries again`() = runTest {
+        var fail = true
+        val flaky = object : HomeActions by house {
+            override suspend fun restore() { if (fail) throw java.io.IOException("HA down") else house.restore() }
+        }
+        val b = Bioscoop(flaky)
+        b.enter(settings)
+        runCatching { b.leave(night = false) }
+        assertTrue("still dimmed: nothing forgotten", b.active)
+        fail = false
+        house.calls.clear()
+        b.leave(night = false)
+        assertTrue(house.calls.contains("restore"))
         assertFalse(b.active)
     }
 

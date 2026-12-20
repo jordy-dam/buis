@@ -163,9 +163,10 @@ class Bioscoop(private val house: HomeActions) {
     suspend fun enter(all: BioscoopSettings) {
         // Already in: coming back from a dialog, the screensaver that didn't last, a second enter.
         if (settings != null || !all.on) return
+        // HA unreachable: stay out, so the next enter (BUIS back on screen, HA back) tries again.
+        val st = house.states(all.lights + all.speakers + all.ambient)
         settings = all
         onPause = false
-        val st = house.states(all.lights + all.speakers + all.ambient)
         // A lamp that is gone (unavailable) can't be switched on or restored.
         lit = all.ambient.filter { st[it] == "on" || st[it] == "off" }.sorted()
         dimmed = all.lights.filter { st[it] == "on" && it !in all.ambient }.sorted()
@@ -205,24 +206,26 @@ class Bioscoop(private val house: HomeActions) {
 
     /**
      * BUIS left the screen. At [night] nothing comes back: lamps stay as they are and the Sonos stays
-     * quiet, it's bedtime (Jordy, 2026-12-10).
+     * quiet, it's bedtime (Jordy, 2026-12-10). Only the sfeerlicht goes off.
      */
     suspend fun leave(night: Boolean) {
         val s = settings ?: return
-        try {
-            if (!night) {
-                // A pause "Zoals het was" already put the lamps back.
-                val restored = onPause && s.pause == BioscoopSettings.RESTORE
-                if ((dimmed.isNotEmpty() || lit.isNotEmpty()) && !restored) house.restore()
-                if (paused.isNotEmpty()) house.play(paused)
-            }
-        } finally {
-            settings = null
-            dimmed = emptyList()
-            lit = emptyList()
-            paused = emptyList()
-            onPause = false
+        if (night) {
+            // The sfeerlicht was BUIS's doing: off for the night. Left on, the next evening's snapshot
+            // would take "strip on at 5 %" for how the room was, and leaving would put that back for good.
+            if (lit.isNotEmpty()) house.lights(lit, 0)
+        } else {
+            // A pause "Zoals het was" already put the lamps back.
+            val restored = onPause && s.pause == BioscoopSettings.RESTORE
+            if ((dimmed.isNotEmpty() || lit.isNotEmpty()) && !restored) house.restore()
+            if (paused.isNotEmpty()) house.play(paused)
         }
+        // Only now: when HA failed above, the state stays, so the next leave (or Uit in Instellingen) tries again.
+        settings = null
+        dimmed = emptyList()
+        lit = emptyList()
+        paused = emptyList()
+        onPause = false
     }
 }
 
@@ -264,11 +267,13 @@ class BioscoopModus @Inject constructor(
 
     /**
      * BUIS left the screen: Home, another app, the tv off, the screensaver. A moment's grace first, so a
-     * voice search or system dialog over BUIS doesn't flicker the lamps.
+     * voice search or system dialog over BUIS doesn't flicker the lamps. [recreating]: the screen is only
+     * being rebuilt (a configuration change) and comes straight back with its own enter; it stops counting
+     * but nothing leaves, or the count would grow by one each time and BUIS would never leave again.
      */
-    fun leave() {
+    fun leave(recreating: Boolean = false) {
         visible = (visible - 1).coerceAtLeast(0)
-        if (visible > 0) return
+        if (recreating || visible > 0) return
         leaving?.cancel()
         leaving = scope.launch {
             delay(LEAVE_GRACE_MS)
