@@ -63,6 +63,11 @@ fun AppNavHost(start: Any) {
         nav.navigate(route)
     })
     BedtimeHost(watching && bedtimeOnScreen, vm = bedtime)
+    // A film that arrived can wait: not over the player, and after any reminder or bedtime card.
+    nl.jordy.iptv.ui.reminders.WaitHost(
+        watching && dest?.hasRoute<PlayerRoute>() != true && !reminderUp && !bedtimeOnScreen,
+        onOpen = { type, id -> if (type == nl.jordy.iptv.data.xtream.ContentType.SERIES) nav.navigate(SeriesDetailRoute(id)) else nav.navigate(MovieDetailRoute(id)) },
+    )
     // Everywhere but the player, login and the catalog sync.
     nl.jordy.iptv.ui.profiles.IdleTestbeeldHost(dest != null && !dest.hasRoute<PlayerRoute>() && !dest.hasRoute<LoginRoute>() && !dest.hasRoute<SyncRoute>())
     val watched by hiltViewModel<WatchedViewModel>().films.collectAsStateWithLifecycle()

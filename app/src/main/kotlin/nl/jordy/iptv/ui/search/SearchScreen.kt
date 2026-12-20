@@ -31,6 +31,10 @@ import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import nl.jordy.iptv.data.repo.SearchRepository
+import nl.jordy.iptv.data.repo.WaitRepository
+import nl.jordy.iptv.ui.components.SecondaryButton
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import nl.jordy.iptv.data.repo.SearchResults
 import nl.jordy.iptv.data.profile.ProfileRepository
 import nl.jordy.iptv.ui.PlayerRoute
@@ -44,8 +48,14 @@ import nl.jordy.iptv.ui.theme.TextSecondary
 import javax.inject.Inject
 
 @HiltViewModel
-class SearchViewModel @Inject constructor(repo: SearchRepository, profiles: ProfileRepository) : ViewModel() {
+class SearchViewModel @Inject constructor(repo: SearchRepository, profiles: ProfileRepository, private val waitRepo: WaitRepository) : ViewModel() {
     val query = MutableStateFlow("")
+
+    /** The terms this profile waits for, to show "je hoort het" instead of the button again. */
+    val waiting = waitRepo.waits.map { list -> list.filter { it.foundId == null }.map { it.term.lowercase() }.toSet() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
+
+    fun wait(term: String) = viewModelScope.launch { waitRepo.add(term) }
 
     @OptIn(FlowPreview::class, kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     val results = combine(query.debounce(300), profiles.prefs) { q, p -> q to p }
@@ -67,6 +77,7 @@ fun SearchScreen(
     val watched = nl.jordy.iptv.ui.components.LocalWatchedFilms.current
     val query by vm.query.collectAsStateWithLifecycle()
     val results by vm.results.collectAsStateWithLifecycle()
+    val waiting by vm.waiting.collectAsStateWithLifecycle()
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 48.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
         item { Text("Zoeken", style = MaterialTheme.typography.headlineMedium) }
@@ -85,7 +96,10 @@ fun SearchScreen(
                 Text("Typ een paar letters van een zender, film of serie. Of zoek een acteur of regisseur (\"Tom Hanks\", \"Nolan\"), een jaar (\"1994\") of een periode (\"jaren 90\").", style = MaterialTheme.typography.bodyLarge, color = TextSecondary)
             }
             r == null -> Unit
-            r.isEmpty -> item { Text("Niets gevonden voor \"$query\".", style = MaterialTheme.typography.bodyLarge, color = TextSecondary) }
+            r.isEmpty -> item {
+                // Not there yet (a film that comes out later): wait for it, a card says when it arrives.
+                WaitLine("Niets gevonden voor \"$query\".", "Laat weten als hij er is", query, query.trim().lowercase() in waiting) { vm.wait(query) }
+            }
             else -> {
                 if (r.channels.isNotEmpty()) {
                     item { Text("Zenders", style = MaterialTheme.typography.titleLarge) }
@@ -120,8 +134,22 @@ fun SearchScreen(
                 if (r.series.isNotEmpty()) item(key = "series") {
                     PosterRow("Series", r.series.map { Triple(it.seriesId, it.name, it.coverUrl) }, onOpenSeries) { i -> watched.hasSeries(r.series[i].seriesId) }
                 }
+                // Found, but maybe the older one with the same name ("The Painter" from 2024 while 2027 is
+                // coming): what's here now is remembered, only a film or series that arrives later counts.
+                if (r.period == null) item(key = "wait") {
+                    WaitLine("Niet de goede?", "Laat weten als er een nieuwe bij komt", query, query.trim().lowercase() in waiting) { vm.wait(query) }
+                }
             }
         }
+    }
+}
+
+@Composable
+private fun WaitLine(intro: String, button: String, query: String, waiting: Boolean, onWait: () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Text(intro, style = MaterialTheme.typography.bodyLarge, color = TextSecondary)
+        // The button stays (only its text changes), so focus isn't thrown back to the rail.
+        SecondaryButton(if (waiting) "✓ Je hoort het als er iets nieuws bij komt" else button, { if (!waiting) onWait() })
     }
 }
 

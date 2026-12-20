@@ -36,8 +36,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         TasteVoteEntity::class,
         WatchedFilmEntity::class,
         WatchedEpisodeEntity::class,
+        WaitEntity::class,
     ],
-    version = 34,
+    version = 35,
     exportSchema = true,
     autoMigrations = [
         AutoMigration(from = 1, to = 2, spec = AppDatabase.CatalogResync::class),
@@ -99,6 +100,8 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         AutoMigration(from = 32, to = 33),
         // A fingerprint per catalog row, so a daily sync only rewrites what changed; the next sync fills them.
         AutoMigration(from = 33, to = 34),
+        // "Laat weten als hij er is": a new, empty table.
+        AutoMigration(from = 34, to = 35),
     ],
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -113,6 +116,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun epg(): EpgDao
     abstract fun movieInfo(): MovieInfoDao
     abstract fun follows(): FollowDao
+    abstract fun waits(): WaitDao
     abstract fun reminders(): ReminderDao
     abstract fun calendars(): CalendarDao
     abstract fun watchLog(): WatchLogDao

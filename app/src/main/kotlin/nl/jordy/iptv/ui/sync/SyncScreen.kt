@@ -58,6 +58,7 @@ class SyncViewModel @Inject constructor(
     private val db: AppDatabase,
     private val profiles: ProfileRepository,
     private val guide: EpgGuide,
+    private val waits: nl.jordy.iptv.data.repo.WaitRepository,
 ) : ViewModel() {
     private val _state = MutableStateFlow(SyncState())
     val state = _state.asStateFlow()
@@ -73,6 +74,7 @@ class SyncViewModel @Inject constructor(
             try {
                 sync.run(c) { p -> _state.update { it.copy(current = p.type, counts = it.counts + (p.type to p.items)) } }
                 _state.update { it.copy(done = true, current = null) }
+                runCatching { waits.check() }
                 // New channels may have new EPG ids: rebuild the guide with them.
                 guide.refresh()
             } catch (e: Exception) {
