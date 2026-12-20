@@ -9,6 +9,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import nl.jordy.iptv.data.repo.StallDetector
@@ -24,7 +25,10 @@ import javax.inject.Singleton
 enum class LiveDelay(val label: String, val offsetMs: Long) {
     KORT("Kort", 10_000),
     NORMAAL("Normaal", 20_000),
-    VEILIG("Veilig", 30_000);
+    VEILIG("Veilig", 30_000),
+
+    /** For channels where Veilig still stalls: one more segment of margin, 10 s further behind live. */
+    RUIM("Ruim", 40_000);
 
     /**
      * What the player is asked for. Without a clock ExoPlayer starts at the beginning of the segment the
@@ -37,7 +41,7 @@ enum class LiveDelay(val label: String, val offsetMs: Long) {
     /** In Instellingen: each OK the next one, round. */
     fun next() = entries[(ordinal + 1) % entries.size]
 
-    /** After stalling: one step more margin, Veilig stays Veilig. */
+    /** After stalling: one step more margin, Ruim stays Ruim. */
     fun safer() = entries[minOf(ordinal + 1, entries.lastIndex)]
 
     companion object {
@@ -48,7 +52,7 @@ enum class LiveDelay(val label: String, val offsetMs: Long) {
 
 /**
  * The Live-vertraging the player uses while it's open: the setting to begin with, and after [STEP_STALLS]
- * stalls at one of them, one step safer (Kort → Normaal → Veilig). The setting itself stays as chosen.
+ * stalls at one of them, one step safer (Kort → Normaal → Veilig → Ruim). The setting itself stays as chosen.
  * Time comes in from outside, like the player's other timers.
  */
 class LiveDelayStepper(start: LiveDelay) {
@@ -126,6 +130,55 @@ object LiveDelayStats {
     }
 }
 
+/**
+ * Per channel, the Live-vertraging it needed: a channel that stalled its way past the setting starts there
+ * next time, so one bad channel doesn't put every other one further behind. Each whole week without a
+ * stall it moves one step back toward the setting, so one bad evening at the provider doesn't stick.
+ * Kept as lines "streamId|MODE|epochDay", the day it last stalled or stepped.
+ */
+object ChannelDelays {
+    const val WEEK = 7L
+
+    /** A channel stays in the list this long after its last stall at most; by then it has stepped back. */
+    private val KEEP_DAYS = LiveDelay.entries.lastIndex * WEEK
+
+    data class Entry(val delay: LiveDelay, val day: Long)
+
+    fun parse(raw: String): Map<Int, Entry> = raw.lines().mapNotNull { l ->
+        val p = l.split('|')
+        if (p.size != 3) return@mapNotNull null
+        val id = p[0].toIntOrNull() ?: return@mapNotNull null
+        val mode = LiveDelay.entries.firstOrNull { it.name == p[1] } ?: return@mapNotNull null
+        id to Entry(mode, p[2].toLongOrNull() ?: return@mapNotNull null)
+    }.toMap()
+
+    private fun format(map: Map<Int, Entry>) = map.entries.joinToString("\n") { (id, e) -> "$id|${e.delay.name}|${e.day}" }
+
+    /** What the channel needs today: its stored delay, one step back per whole week since, never below [setting]. */
+    fun start(setting: LiveDelay, entry: Entry?, today: Long): LiveDelay {
+        if (entry == null) return setting
+        val ordinal = entry.delay.ordinal - ((today - entry.day) / WEEK).toInt()
+        return LiveDelay.entries[maxOf(setting.ordinal, ordinal.coerceAtLeast(0))]
+    }
+
+    /**
+     * After a session on [streamId] that ended at [delay] with [stalls]: a stall at a delay above the setting
+     * keeps the channel there for another week, starting today. Without stalls nothing is written, so the
+     * weeks keep counting. A channel back at the setting leaves the list.
+     */
+    fun after(raw: String, streamId: Int, setting: LiveDelay, delay: LiveDelay, stalls: Int, today: Long): String {
+        val map = parse(raw).filterValues { today - it.day < KEEP_DAYS }.toMutableMap()
+        if (stalls > 0) {
+            if (delay.ordinal > setting.ordinal) map[streamId] = Entry(delay, today) else map.remove(streamId)
+        }
+        return format(map)
+    }
+
+    /** Channels that start further back than [setting] today. */
+    fun count(raw: String, setting: LiveDelay, today: Long): Int =
+        parse(raw).values.count { start(setting, it, today) != setting }
+}
+
 private val Context.live by preferencesDataStore("live")
 
 /** For the whole tv, not per profile: how the provider's stream holds up is the same for everyone. */
@@ -157,8 +210,27 @@ class LiveDelayStore @Inject constructor(@ApplicationContext private val context
         }
     }
 
+    /** What each channel needed ([ChannelDelays]' lines), read once when the player opens. */
+    suspend fun channels(): String = context.live.data.first()[CHANNELS].orEmpty()
+
+    /** Channels that start further back than the setting today, for the Instellingen row. */
+    val channelsBehind: Flow<Int> = context.live.data.map {
+        ChannelDelays.count(it[CHANNELS].orEmpty(), LiveDelay.of(it[DELAY]), LocalDate.now().toEpochDay())
+    }
+
+    /** One session on a channel ended: see [ChannelDelays.after]. */
+    fun channelEnded(streamId: Int, setting: LiveDelay, delay: LiveDelay, stalls: Int) {
+        if (stalls == 0) return
+        detached.launch {
+            context.live.edit {
+                it[CHANNELS] = ChannelDelays.after(it[CHANNELS].orEmpty(), streamId, setting, delay, stalls, LocalDate.now().toEpochDay())
+            }
+        }
+    }
+
     private companion object {
         val DELAY = stringPreferencesKey("delay")
         val STATS = stringPreferencesKey("stats")
+        val CHANNELS = stringPreferencesKey("channels")
     }
 }

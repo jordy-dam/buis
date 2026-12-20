@@ -199,6 +199,7 @@ class SettingsViewModel @Inject constructor(
 
     val liveDelay = liveDelayStore.delay.stateIn(viewModelScope, SharingStarted.Eagerly, LiveDelay.DEFAULT)
     val liveDelaySummary = liveDelayStore.summary.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    val liveDelayChannels = liveDelayStore.channelsBehind.stateIn(viewModelScope, SharingStarted.Eagerly, 0)
     fun cycleLiveDelay() = viewModelScope.launch { liveDelayStore.cycle() }
 
     val idleMinutes = idleStore.minutes.stateIn(viewModelScope, SharingStarted.Eagerly, nl.jordy.iptv.data.settings.IdleTestbeeldStore.DEFAULT)
@@ -371,6 +372,7 @@ fun SettingsScreen(onRefreshCatalog: () -> Unit, onLoggedOut: () -> Unit, onEdit
     val openSubtitlesLogin by vm.openSubtitlesLogin.collectAsStateWithLifecycle()
     val liveDelay by vm.liveDelay.collectAsStateWithLifecycle()
     val liveDelaySummary by vm.liveDelaySummary.collectAsStateWithLifecycle()
+    val liveDelayChannels by vm.liveDelayChannels.collectAsStateWithLifecycle()
     val idleMinutes by vm.idleMinutes.collectAsStateWithLifecycle()
 
     // Two panes, like the tv's own settings: the sections on the left, each with a line saying how
@@ -441,9 +443,15 @@ fun SettingsScreen(onRefreshCatalog: () -> Unit, onLoggedOut: () -> Unit, onEdit
                     SettingRow("Ondertitels", leading = Icons.Filled.Subtitles, value = TrackLabels.name(prefs.subtitleLang, TrackLabels.SUBTITLE_CHOICES), onClick = vm::cycleSubtitleLang)
                     SettingRow(
                         "Live-vertraging",
-                        // The week line says how each one held up; before that, what it does.
-                        liveDelaySummary?.let { "Afgelopen week: $it" }
-                            ?: "Hoe ver achter de provider live begint. Korter is eerder bij, maar hapert sneller. Voor iedereen in huis.",
+                        // The week line says how each one held up; before that, what it does. Channels that
+                        // needed more margin start further back by themselves; the row says how many.
+                        listOfNotNull(
+                            liveDelaySummary?.let { "Afgelopen week: $it" }
+                                ?: "Hoe ver achter de provider live begint. Korter is eerder bij, maar hapert sneller. Voor iedereen in huis.",
+                            liveDelayChannels.takeIf { it > 0 }?.let {
+                                if (it == 1) "1 zender hapert hierop en begint verder terug." else "$it zenders haperen hierop en beginnen verder terug."
+                            },
+                        ).joinToString(" "),
                         leading = Icons.Filled.Timer,
                         value = "${liveDelay.label} · ca. ${liveDelay.offsetMs / 1000} s",
                         onClick = vm::cycleLiveDelay,

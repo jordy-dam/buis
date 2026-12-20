@@ -23,6 +23,7 @@ import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import nl.jordy.iptv.data.settings.LiveDelay
 import nl.jordy.iptv.data.settings.LiveDelayStepper
+import nl.jordy.iptv.data.settings.ChannelDelays
 import nl.jordy.iptv.data.settings.LiveDelayStore
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
@@ -65,6 +66,7 @@ import nl.jordy.iptv.data.xtream.StreamUrls
 import nl.jordy.iptv.data.xtream.XtreamClient
 import nl.jordy.iptv.data.xtream.XtreamCredentials
 import nl.jordy.iptv.data.xtream.XtreamParser
+import java.time.LocalDate
 import java.time.ZoneId
 import nl.jordy.iptv.ui.PlayerRoute
 import java.io.IOException
@@ -79,6 +81,8 @@ data class PlayerUiState(
     val next: EpgEntry? = null,
     /** Live: the channel Left goes back to. */
     val previous: String? = null,
+    /** Live: the Live-vertraging this channel plays at, "Veilig · ca. 30 s", with "deze zender" when it needed more than the setting. */
+    val liveDelay: String? = null,
     val error: String? = null,
     val buffering: Boolean = true,
     /** Episodes: the card for the next one, while it shows. */
@@ -275,7 +279,10 @@ class PlayerViewModel @Inject constructor(
         sleepTimer = SleepTimer(prefs.sleepMinutes, SystemClock.elapsedRealtime())
         if (!isLive) breakTimer = BreakTimer(prefs.breakMinutes, prefs.breakLength)
         profilePrefs = prefs
-        if (isLive) delayStepper = LiveDelayStepper(liveDelayStore.delay.first())
+        if (isLive) {
+            delaySetting = liveDelayStore.delay.first()
+            channelDelays = liveDelayStore.channels()
+        }
         applyProfileTracks()
         when (route.kind) {
             PlayerRoute.Kind.LIVE -> {
@@ -396,6 +403,7 @@ class PlayerViewModel @Inject constructor(
                 title = name, channelNumber = channelIndex.takeIf { it >= 0 }?.plus(1),
                 logoUrl = channels.firstOrNull { c -> c.streamId == streamId }?.logoUrl,
                 previous = history.previous?.name,
+                liveDelay = delayLabel(),
             )
         }
         zapStartedAt = SystemClock.elapsedRealtime()
@@ -981,25 +989,44 @@ class PlayerViewModel @Inject constructor(
     // Live-vertraging
 
     /**
-     * Set from the setting when the player opens, then steps safer on stalls while it stays open (zaps
-     * included). The stream already playing keeps its place: a stall has put it further back already;
-     * the next channel or "terug naar live" starts at the new delay.
+     * Per channel: each channel starts where it last held (see [ChannelDelays]), never closer than the
+     * setting, then steps safer on stalls. The stream already playing keeps its place: a stall has put it
+     * further back already; "terug naar live" and the next visit start at the new delay.
      */
+    private var delaySetting = LiveDelay.DEFAULT
+    private var channelDelays = ""
     private var delayStepper = LiveDelayStepper(LiveDelay.DEFAULT)
     private val liveDelay get() = delayStepper.delay
     private var delayCounter = WatchCounter()
+
+    private fun delayLabel() = "${liveDelay.label} · ca. ${liveDelay.offsetMs / 1000} s" + if (liveDelay != delaySetting) " · deze zender" else ""
+
+    private fun delayStart(streamId: Int) {
+        val start = ChannelDelays.start(delaySetting, ChannelDelays.parse(channelDelays)[streamId], LocalDate.now().toEpochDay())
+        if (start != delaySetting) Log.i("LiveDelay", "channel $streamId starts at ${start.label}")
+        delayStepper = LiveDelayStepper(start)
+    }
 
     private fun delayTick(now: Long) {
         delayCounter.tick(now, player.isPlaying)
         val left = delayStepper.tick(now, player.isPlaying, player.playbackState == Player.STATE_BUFFERING) ?: return
         Log.i("LiveDelay", "${left.label} stalled ${LiveDelayStepper.STEP_STALLS}×, now ${liveDelay.label}")
+        _state.update { it.copy(liveDelay = delayLabel()) }
         liveDelayStore.record(left, delayCounter.take(), LiveDelayStepper.STEP_STALLS)
+        healthId?.let { channelDelayEnded(it, LiveDelayStepper.STEP_STALLS) }
     }
 
-    /** What played at [liveDelay] so far goes into the setting's week line. */
+    /** What played at [liveDelay] so far goes into the setting's week line and the channel's memory. */
     private fun delayEnd() {
+        healthId?.let { channelDelayEnded(it, delayStepper.stalls) }
         liveDelayStore.record(liveDelay, delayCounter.take(), delayStepper.stalls)
         delayStepper.restartCount()
+    }
+
+    private fun channelDelayEnded(streamId: Int, stalls: Int) {
+        if (stalls == 0) return
+        channelDelays = ChannelDelays.after(channelDelays, streamId, delaySetting, liveDelay, stalls, LocalDate.now().toEpochDay())
+        liveDelayStore.channelEnded(streamId, delaySetting, liveDelay, stalls)
     }
 
     // Zenderstatus
@@ -1012,6 +1039,7 @@ class PlayerViewModel @Inject constructor(
     private fun healthStart(streamId: Int) {
         healthEnd()
         healthId = streamId
+        delayStart(streamId)
     }
 
     /** One live session ends (zap, catch-up, leaving): how it went goes into the channel's record. */
