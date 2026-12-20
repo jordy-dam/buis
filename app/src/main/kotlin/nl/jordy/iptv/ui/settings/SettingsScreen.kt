@@ -10,6 +10,7 @@ import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material.icons.filled.Timer
 import nl.jordy.iptv.data.settings.LiveDelay
 import nl.jordy.iptv.data.settings.LiveDelayStore
+import nl.jordy.iptv.data.settings.FrameRateStore
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
@@ -175,6 +176,7 @@ class SettingsViewModel @Inject constructor(
     private val calendarRepo: CalendarRepository,
     private val openSubtitles: OpenSubtitles,
     private val liveDelayStore: LiveDelayStore,
+    private val frameRateStore: FrameRateStore,
     private val idleStore: nl.jordy.iptv.data.settings.IdleTestbeeldStore,
 ) : ViewModel() {
     /** Debug builds: the screensaver's posters, for its preview. */
@@ -201,6 +203,8 @@ class SettingsViewModel @Inject constructor(
     val liveDelaySummary = liveDelayStore.summary.stateIn(viewModelScope, SharingStarted.Eagerly, null)
     val liveDelayChannels = liveDelayStore.channelsBehind.stateIn(viewModelScope, SharingStarted.Eagerly, 0)
     fun cycleLiveDelay() = viewModelScope.launch { liveDelayStore.cycle() }
+    val matchFrameRate = frameRateStore.enabled.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+    fun toggleFrameRate() = viewModelScope.launch { frameRateStore.toggle() }
 
     val idleMinutes = idleStore.minutes.stateIn(viewModelScope, SharingStarted.Eagerly, nl.jordy.iptv.data.settings.IdleTestbeeldStore.DEFAULT)
     fun cycleIdleMinutes() = viewModelScope.launch { idleStore.cycle() }
@@ -373,6 +377,8 @@ fun SettingsScreen(onRefreshCatalog: () -> Unit, onLoggedOut: () -> Unit, onEdit
     val liveDelay by vm.liveDelay.collectAsStateWithLifecycle()
     val liveDelaySummary by vm.liveDelaySummary.collectAsStateWithLifecycle()
     val liveDelayChannels by vm.liveDelayChannels.collectAsStateWithLifecycle()
+
+    val matchFrameRate by vm.matchFrameRate.collectAsStateWithLifecycle()
     val idleMinutes by vm.idleMinutes.collectAsStateWithLifecycle()
 
     // Two panes, like the tv's own settings: the sections on the left, each with a line saying how
@@ -455,6 +461,13 @@ fun SettingsScreen(onRefreshCatalog: () -> Unit, onLoggedOut: () -> Unit, onEdit
                         leading = Icons.Filled.Timer,
                         value = "${liveDelay.label} · ca. ${liveDelay.offsetMs / 1000} s",
                         onClick = vm::cycleLiveDelay,
+                    )
+                    SettingRow(
+                        "Beeldfrequentie volgen",
+                        "De tv schakelt naar 24 Hz voor films en 50 Hz voor tv: vloeiender beweging, maar 1 à 2 s zwart bij het wisselen. Voor iedereen in huis.",
+                        leading = Icons.Filled.Tv,
+                        toggle = matchFrameRate,
+                        onClick = vm::toggleFrameRate,
                     )
                     SettingRow(
                         "OpenSubtitles",

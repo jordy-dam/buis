@@ -25,6 +25,8 @@ import nl.jordy.iptv.data.settings.LiveDelay
 import nl.jordy.iptv.data.settings.LiveDelayStepper
 import nl.jordy.iptv.data.settings.ChannelDelays
 import nl.jordy.iptv.data.settings.LiveDelayStore
+import nl.jordy.iptv.data.settings.FrameRateStore
+import nl.jordy.iptv.data.settings.FrameRateMatch
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -34,7 +36,9 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
@@ -83,6 +87,9 @@ data class PlayerUiState(
     val previous: String? = null,
     /** Live: the Live-vertraging this channel plays at, "Veilig · ca. 30 s", with "deze zender" when it needed more than the setting. */
     val liveDelay: String? = null,
+
+    /** Beeldfrequentie volgen: what to assume while a live stream doesn't say its frame rate. */
+    val fallbackFps: Float? = null,
     val error: String? = null,
     val buffering: Boolean = true,
     /** Episodes: the card for the next one, while it shows. */
@@ -175,12 +182,16 @@ class PlayerViewModel @Inject constructor(
     private val channelHealth: ChannelHealthRepository,
     private val openSubtitles: OpenSubtitles,
     private val liveDelayStore: LiveDelayStore,
+    frameRateStore: FrameRateStore,
     private val taste: TasteRepository,
     private val bioscoop: BioscoopModus,
 ) : ViewModel() {
 
     val route = savedState.toRoute<PlayerRoute>()
     val isLive = route.kind == PlayerRoute.Kind.LIVE
+
+    /** Instellingen → Kijken → Beeldfrequentie volgen, for the whole tv. */
+    val matchFrameRate = frameRateStore.enabled.stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     private val _state = MutableStateFlow(PlayerUiState(title = route.title))
     val state = _state.asStateFlow()
@@ -404,6 +415,8 @@ class PlayerViewModel @Inject constructor(
                 logoUrl = channels.firstOrNull { c -> c.streamId == streamId }?.logoUrl,
                 previous = history.previous?.name,
                 liveDelay = delayLabel(),
+
+                fallbackFps = FrameRateMatch.fallback(live = true, channels.firstOrNull { c -> c.streamId == streamId }?.let { c -> categoryCountries[c.categoryId] }),
             )
         }
         zapStartedAt = SystemClock.elapsedRealtime()
