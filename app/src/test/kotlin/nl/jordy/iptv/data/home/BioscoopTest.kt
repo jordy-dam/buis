@@ -10,6 +10,8 @@ class BioscoopTest {
     /** Records what the Kijkmodus asks of the house, in order. */
     private class FakeHouse(var states: Map<String, String>) : HomeActions {
         val calls = mutableListOf<String>()
+        var levels = emptyMap<String, Int>()
+        override suspend fun levels(ids: Collection<String>) = levels.filterKeys { it in ids }
         override suspend fun states(ids: Collection<String>) = states.filterKeys { it in ids }
         override suspend fun snapshot(lights: List<String>) { calls += "snapshot $lights" }
         override suspend fun restore() { calls += "restore" }
@@ -43,12 +45,13 @@ class BioscoopTest {
         b.leave(night = false)
         assertEquals(
             listOf(
-                // The strip is in the snapshot while off, so the restore switches it off again.
-                "snapshot [light.kast, light.strip]",
+                "snapshot [light.kast]",
                 "lights [light.kast] 5",
                 "lights [light.strip] 1",
                 "pause [media_player.woonkamer]",
                 "restore",
+                // The strip was off before BUIS.
+                "lights [light.strip] 0",
                 "play [media_player.woonkamer]",
             ),
             house.calls,
@@ -73,6 +76,40 @@ class BioscoopTest {
         b.leave(night = true)
         assertEquals(listOf("lights [light.strip] 0"), house.calls)
         assertFalse(b.active)
+    }
+
+    @Test
+    fun `leaving at night, a strip that was already on goes back to its own level instead of off`() = runTest {
+        house.states = house.states + ("light.strip" to "on")
+        house.levels = mapOf("light.strip" to 30)
+        val b = Bioscoop(house)
+        b.enter(settings)
+        house.calls.clear()
+        b.leave(night = true)
+        assertEquals(listOf("lights [light.strip] 30"), house.calls)
+    }
+
+    @Test
+    fun `a strip somebody set brighter since isn't switched off when BUIS leaves`() = runTest {
+        // The tv slept through a leave: hours later it would switch off a strip that Jordy had on himself.
+        for (night in listOf(false, true)) {
+            house.levels = emptyMap()
+            val b = Bioscoop(house)
+            b.enter(settings)
+            house.levels = mapOf("light.strip" to 30)
+            house.calls.clear()
+            b.leave(night, late = true)
+            assertFalse(house.calls.contains("lights [light.strip] 0"))
+        }
+    }
+
+    @Test
+    fun `a strip still at the level BUIS set goes off again`() = runTest {
+        val b = Bioscoop(house)
+        b.enter(settings.copy(ambientLevel = 5))
+        house.levels = mapOf("light.strip" to 5)
+        b.leave(night = false)
+        assertTrue(house.calls.contains("lights [light.strip] 0"))
     }
 
     @Test
@@ -116,7 +153,7 @@ class BioscoopTest {
     }
 
     @Test
-    fun `a pause back to how it was turns the strip off too, playing again brings the Kijkmodus back`() = runTest {
+    fun `a pause back to how it was never makes the room darker, the strip that was off stays on`() = runTest {
         val b = Bioscoop(house)
         b.enter(settings)
         house.calls.clear()
@@ -142,7 +179,63 @@ class BioscoopTest {
         b.pause()
         house.calls.clear()
         b.leave(night = false)
+        assertEquals(listOf("lights [light.strip] 0", "play [media_player.woonkamer]"), house.calls)
+    }
+
+    @Test
+    fun `with only sfeerlicht that was off, a pause leaves the room alone`() = runTest {
+        house.states = house.states + ("light.kast" to "off")
+        val b = Bioscoop(house)
+        b.enter(settings)
+        house.calls.clear()
+        b.pause()
+        assertEquals(emptyList<String>(), house.calls)
+    }
+
+    @Test
+    fun `sfeerlicht that was already on goes back to how it was in a pause`() = runTest {
+        house.states = house.states + ("light.strip" to "on")
+        val b = Bioscoop(house)
+        b.enter(settings)
+        assertTrue(house.calls.contains("snapshot [light.kast, light.strip]"))
+        b.pause()
+        house.calls.clear()
+        b.leave(night = false)
+        // It was on before BUIS, so it isn't switched off.
         assertEquals(listOf("play [media_player.woonkamer]"), house.calls)
+    }
+
+    @Test
+    fun `after a leave that never got through, music from back then doesn't start on the next leave`() = runTest {
+        val b = Bioscoop(house)
+        b.enter(settings)
+        // The tv slept through the leave; meanwhile the music was stopped. BUIS comes back.
+        house.states = house.states + ("media_player.woonkamer" to "paused")
+        b.enter(settings, returned = true)
+        house.calls.clear()
+        b.leave(night = false)
+        assertFalse(house.calls.any { it.startsWith("play") })
+    }
+
+    @Test
+    fun `after a missed leave, music that plays now is paused and comes back`() = runTest {
+        val b = Bioscoop(house)
+        b.enter(settings)
+        house.states = house.states + mapOf("media_player.woonkamer" to "paused", "media_player.keuken" to "playing")
+        house.calls.clear()
+        b.enter(settings, returned = true)
+        b.leave(night = false)
+        assertEquals("pause [media_player.keuken]", house.calls.first())
+        assertEquals("play [media_player.keuken]", house.calls.last())
+    }
+
+    @Test
+    fun `a leave that runs hours late puts the lamps back but starts no music`() = runTest {
+        val b = Bioscoop(house)
+        b.enter(settings)
+        house.calls.clear()
+        b.leave(night = false, late = true)
+        assertEquals(listOf("restore", "lights [light.strip] 0"), house.calls)
     }
 
     @Test

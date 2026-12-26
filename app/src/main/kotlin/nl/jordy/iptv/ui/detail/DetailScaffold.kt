@@ -17,6 +17,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -48,8 +52,10 @@ fun DetailScaffold(
     // A TV screen is only 540dp tall: with content below the hero, the hero has to shrink.
     val compact = below != null
     Box(Modifier.fillMaxSize().background(Background)) {
-        (backdropUrl ?: posterUrl)?.let {
-            AsyncImage(model = it, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(), alpha = 0.45f)
+        // A backdrop the provider lists but no longer has: the poster instead of an empty screen.
+        var broken by remember(backdropUrl) { mutableStateOf(false) }
+        (backdropUrl?.takeIf { !broken } ?: posterUrl)?.let {
+            AsyncImage(model = it, onError = { broken = true }, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(), alpha = 0.45f)
         }
         Box(
             Modifier.fillMaxSize().background(

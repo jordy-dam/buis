@@ -1,6 +1,7 @@
 package nl.jordy.iptv.data.home
 
 import android.content.Context
+import android.os.SystemClock
 import android.util.Log
 import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
@@ -23,6 +24,7 @@ import kotlinx.coroutines.launch
 import java.time.LocalTime
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.math.abs
 
 /** The three pick lists of a tv. */
 enum class PickList { LIGHTS, AMBIENT, SPEAKERS }
@@ -32,7 +34,8 @@ enum class PickList { LIGHTS, AMBIENT, SPEAKERS }
  * [ambient] lamps (sfeerlicht, a led strip behind the tv) go on at [ambientLevel], and the speakers that
  * play are paused. When BUIS leaves the screen everything goes back as it was, except at night (from
  * [nightFrom] until [MORNING]): then it is bedtime and nothing comes back on.
- * [pause] is what a paused film does: a brightness, [RESTORE] (as it was) or [NOTHING].
+ * [pause] is what a paused film does: a brightness, [RESTORE] (as it was, but never darker: sfeerlicht
+ * that was off stays on) or [NOTHING].
  */
 data class BioscoopSettings(
     val lights: Set<String> = emptySet(),
@@ -150,33 +153,54 @@ class BioscoopStore @Inject constructor(@ApplicationContext private val context:
  */
 class Bioscoop(private val house: HomeActions) {
     private var settings: BioscoopSettings? = null
-    /** Lamps that were on at enter: in the snapshot, dimmed and restored. */
+    /** Lampen that were on at enter: in the snapshot, dimmed and restored. */
     private var dimmed: List<String> = emptyList()
-    /** Sfeerlicht switched on (or set) at enter; in the snapshot too. */
+    /** Sfeerlicht switched on (or set) at enter. */
     private var lit: List<String> = emptyList()
+    /** The part of [lit] that was off at enter: not in the snapshot, stays on in a pause, off on leaving. */
+    private var litFromOff: List<String> = emptyList()
+    /** Brightness of the sfeerlicht that was on at enter, to put back at night without the other lamps. */
+    private var litLevels: Map<String, Int> = emptyMap()
     /** Speakers that were playing at enter and BUIS paused. */
     private var paused: List<String> = emptyList()
     private var onPause = false
 
     val active get() = settings != null
 
-    suspend fun enter(all: BioscoopSettings) {
-        // Already in: coming back from a dialog, the screensaver that didn't last, a second enter.
-        if (settings != null || !all.on) return
+    /** What the snapshot holds: every lamp that was on, sfeerlicht included. */
+    private val wereOn get() = dimmed + (lit - litFromOff.toSet())
+
+    /** [returned]: BUIS was really gone since the last enter, not just behind a dialog. */
+    suspend fun enter(all: BioscoopSettings, returned: Boolean = false) {
+        if (settings != null) {
+            // Already in: coming back from a dialog, the screensaver that didn't last, a second enter.
+            if (!returned) return
+            // The leave never got through (tv asleep, HA unreachable). The speakers of back then are old
+            // news: played on the next leave, music would start that nobody had on (Jordy, 2026-12-24).
+            paused = emptyList()
+            if (all.on && all.music) pauseMusic(all, house.states(all.speakers))
+            return
+        }
+        if (!all.on) return
         // HA unreachable: stay out, so the next enter (BUIS back on screen, HA back) tries again.
         val st = house.states(all.lights + all.speakers + all.ambient)
+        val levels = house.levels(all.ambient)
         settings = all
         onPause = false
         // A lamp that is gone (unavailable) can't be switched on or restored.
         lit = all.ambient.filter { st[it] == "on" || st[it] == "off" }.sorted()
         dimmed = all.lights.filter { st[it] == "on" && it !in all.ambient }.sorted()
-        if (dimmed.isNotEmpty() || lit.isNotEmpty()) house.snapshot(dimmed + lit)
+        litFromOff = lit.filter { st[it] == "off" }
+        litLevels = levels.filterKeys { it in lit && it !in litFromOff }
+        if (wereOn.isNotEmpty()) house.snapshot(wereOn)
         if (dimmed.isNotEmpty()) house.lights(dimmed, all.start)
         if (lit.isNotEmpty()) house.lights(lit, all.ambientLevel)
-        if (all.music) {
-            paused = all.speakers.filter { st[it] == "playing" }.sorted()
-            if (paused.isNotEmpty()) house.pause(paused)
-        }
+        if (all.music) pauseMusic(all, st)
+    }
+
+    private suspend fun pauseMusic(all: BioscoopSettings, st: Map<String, String>) {
+        paused = all.speakers.filter { st[it] == "playing" }.sorted()
+        if (paused.isNotEmpty()) house.pause(paused)
     }
 
     /** A film or channel paused. */
@@ -187,8 +211,9 @@ class Bioscoop(private val house: HomeActions) {
         if (dimmed.isEmpty() && lit.isEmpty()) return
         when (s.pause) {
             BioscoopSettings.NOTHING -> Unit
-            // The room as it was, sfeerlicht off again too: light to get up by.
-            BioscoopSettings.RESTORE -> house.restore()
+            // Light to get up by: what was on goes back. Sfeerlicht that was off stays on, or a pause
+            // would make the room darker (Jordy, 2026-12-24).
+            BioscoopSettings.RESTORE -> if (wereOn.isNotEmpty()) house.restore()
             // A level is for the dimmed lamps; the sfeerlicht stays on.
             else -> if (dimmed.isNotEmpty()) house.lights(dimmed, s.pause)
         }
@@ -206,26 +231,43 @@ class Bioscoop(private val house: HomeActions) {
 
     /**
      * BUIS left the screen. At [night] nothing comes back: lamps stay as they are and the Sonos stays
-     * quiet, it's bedtime (Jordy, 2026-12-10). Only the sfeerlicht goes off.
+     * quiet, it's bedtime (Jordy, 2026-12-10). Only the sfeerlicht goes back to how it was. [late]: the tv slept through
+     * the leave and it only runs now; the lamps still go back, the music doesn't start out of nowhere.
      */
-    suspend fun leave(night: Boolean) {
+    suspend fun leave(night: Boolean, late: Boolean = false) {
         val s = settings ?: return
         if (night) {
-            // The sfeerlicht was BUIS's doing: off for the night. Left on, the next evening's snapshot
-            // would take "strip on at 5 %" for how the room was, and leaving would put that back for good.
-            if (lit.isNotEmpty()) house.lights(lit, 0)
+            // The low sfeerlicht was BUIS's doing. Left on, the next evening's snapshot would take "strip
+            // on at 5 %" for how the room was. A strip that was on goes back to its own level, not off
+            // (Jordy, 2026-12-26).
+            litLevels.forEach { (id, level) -> house.lights(listOf(id), level) }
+            lightsOff(s)
         } else {
             // A pause "Zoals het was" already put the lamps back.
             val restored = onPause && s.pause == BioscoopSettings.RESTORE
-            if ((dimmed.isNotEmpty() || lit.isNotEmpty()) && !restored) house.restore()
-            if (paused.isNotEmpty()) house.play(paused)
+            if (wereOn.isNotEmpty() && !restored) house.restore()
+            lightsOff(s)
+            if (paused.isNotEmpty() && !late) house.play(paused)
         }
         // Only now: when HA failed above, the state stays, so the next leave (or Uit in Instellingen) tries again.
         settings = null
         dimmed = emptyList()
         lit = emptyList()
+        litFromOff = emptyList()
+        litLevels = emptyMap()
         paused = emptyList()
         onPause = false
+    }
+
+    /**
+     * Sfeerlicht that was off goes off again, but only while it still burns as BUIS set it. At another
+     * level somebody changed it since (a leave can run hours late), and then it's theirs.
+     */
+    private suspend fun lightsOff(s: BioscoopSettings) {
+        if (litFromOff.isEmpty()) return
+        val now = house.levels(litFromOff)
+        val ours = litFromOff.filter { id -> now[id]?.let { abs(it - s.ambientLevel) <= 1 } ?: true }
+        if (ours.isNotEmpty()) house.lights(ours, 0)
     }
 }
 
@@ -248,6 +290,8 @@ class BioscoopModus @Inject constructor(
      * isn't leaving BUIS. Main thread only.
      */
     private var visible = 0
+    /** When the last BUIS screen went, in time that counts on while the tv sleeps; 0 = on screen. Main thread only. */
+    private var leftAt = 0L
 
     init {
         scope.launch {
@@ -262,7 +306,9 @@ class BioscoopModus @Inject constructor(
         visible++
         leaving?.cancel()
         leaving = null
-        queue.trySend { if (ha.login.first() != null) machine.enter(store.settings.first()) }
+        val returned = leftAt > 0 && SystemClock.elapsedRealtime() - leftAt > LEAVE_GRACE_MS
+        leftAt = 0
+        queue.trySend { if (ha.login.first() != null) machine.enter(store.settings.first(), returned) }
     }
 
     /**
@@ -275,10 +321,14 @@ class BioscoopModus @Inject constructor(
         visible = (visible - 1).coerceAtLeast(0)
         if (recreating || visible > 0) return
         leaving?.cancel()
+        val at = SystemClock.elapsedRealtime()
+        val hour = LocalTime.now().hour
+        leftAt = at
         leaving = scope.launch {
             delay(LEAVE_GRACE_MS)
-            val night = store.settings.first().isNight(LocalTime.now().hour)
-            queue.send { machine.leave(night) }
+            val night = store.settings.first().isNight(hour)
+            // A tv that is switched off can freeze this until it wakes, hours later.
+            queue.send { machine.leave(night, late = SystemClock.elapsedRealtime() - at > LATE_MS) }
         }
     }
 
@@ -333,6 +383,7 @@ class BioscoopModus @Inject constructor(
     private companion object {
         const val TAG = "BUIS-ha"
         const val LEAVE_GRACE_MS = 5_000L
+        const val LATE_MS = 60_000L
     }
 }
 

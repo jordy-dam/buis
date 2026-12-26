@@ -1,0 +1,24 @@
+package nl.jordy.iptv.data.xtream
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class ArtworkTest {
+    @Test
+    fun `a poster on a provider's dead image server is loaded from TMDB`() {
+        assertEquals(
+            "https://image.tmdb.org/t/p/w600_and_h900_bestv2/k7Us5kt3cGwlFWneLWQDrUnVTQm.jpg",
+            Artwork.resolve("http://img.example:8080/images/k7Us5kt3cGwlFWneLWQDrUnVTQm_big.jpg"),
+        )
+    }
+
+    @Test
+    fun `artwork that isn't a TMDB copy keeps its own link`() {
+        for (url in listOf(
+            "http://img.example/images/65341_tv_backdrop_0.jpg",
+            "http://img.example/images/_big.jpg",
+            "https://m.example/images/I/81XeBxhOkVL._AC_UF894,1000_QL80_.jpg",
+            "https://image.tmdb.org/t/p/w500/k7Us5kt3cGwlFWneLWQDrUnVTQm.jpg",
+        )) assertEquals(url, Artwork.resolve(url))
+    }
+}

@@ -255,6 +255,8 @@ Follow-up (same day): 10 % was too bright for the led strip, so the sfeerlicht h
 
 Follow-up (2026-12-20, Kijkmodus review): three fixes. (1) Leaving at night now switches the sfeerlicht off: left on at 5 %, the next evening's snapshot took it for how the room was, and every later leave put it back on. The dimmed lamps still stay as they are at night. (2) A screen rebuilt by a configuration change stops counting without leaving; before, the count grew by one each time and BUIS never left the Kijkmodus again. (3) HA unreachable: an enter that can't read the states stays out, so the next one tries again; a leave whose restore fails keeps its state, so the next leave (or Uit) tries again. A paused film still does "Lampen bij pauze" (default "Zoals het was"): that is what Jordy saw on the tv; "Niets" turns it off.
 
+Follow-up (2026-12-24, from use on the tv): (1) A pause "Zoals het was" no longer switches off sfeerlicht that was off before BUIS: with only sfeerlicht on, pausing made the room dark and playing lit it again. It goes off on leaving BUIS. (2) When a leave never got through (tv asleep, HA unreachable), the speakers paused back then are forgotten at the next enter, and a leave that runs more than a minute late starts no music. Before, music could start on closing BUIS that nobody had on.
+
 Follow-up (2026-12-20): the live bar shows the Live-vertraging the channel plays at, next to the programme's start time ("Live-vertraging Veilig · ca. 30 s", with "· deze zender" when the channel needed more than the setting). It updates when the player steps back after stalls. And OK on a film's progress line now seeks there and plays, also when it was paused, instead of leaving it paused until the play button.
 
 ## 2026-12-20 — Beeldfrequentie volgen (auto frame rate), off by default
@@ -268,3 +270,16 @@ Follow-up (2026-12-20): the live bar shows the Live-vertraging the channel plays
 **Why:** Jordy saw The Painter (2027) announced and wanted to hear when it arrives. On the emulator the catalog already has The Painter (2024) in several versions, so "Niets gevonden" alone would never offer the button, and a new language version of 2024 gave a false card before versions counted as known.
 **Alternatives rejected:** TMDB release dates (an external service and key; the provider's catalog is what counts); matching on the provider's `added` date (series have none, and a re-added old film would count); a system notification or a Home row (in-app cards only, as with Volgen; a Home row can follow if the card is missed).
 **Revisit if:** a wait fires on something that isn't the film (a title that starts with the term), or the provider's cam versions of a cinema release trigger it early.
+
+## 2026-12-26 — Series artwork from TMDB when the provider's copy is gone, and the led strip stays
+
+**Decision:** (1) Links like `http://<provider>/images/<TMDB file>_big.jpg` load from image.tmdb.org instead (`Artwork`, mapped in the app's Coil loader, so stored catalogs need no sync). A backdrop that fails to load falls back to the poster, and the image client gives up connecting after 4 s. (2) Leaving BUIS at night puts sfeerlicht that was on back to its own level instead of off. Sfeerlicht that was off goes off again only while it is still at the level BUIS set.
+**Why:** (1) Jordy saw titles without a preview. About one in eight series pointed at image servers that no longer answer; all 40 sampled posters exist at TMDB. The backdrops there (`<id>_tv_backdrop_0.jpg`) carry no TMDB file name, hence the fallback. (2) Jordy: closing BUIS sometimes switched the led strip off. Supersedes "at night only the sfeerlicht goes off" (2026-12-20). A leave that ran late could also switch off a strip someone had turned on since.
+**Alternatives rejected:** rewriting the links during the sync (rows whose fingerprint is unchanged are skipped, so the tvs would keep the old links).
+**Revisit if:** the strip still goes off while it was on before BUIS.
+
+## 2026-12-26 — What plays goes to Home Assistant, for the tv row on the dashboard
+**Decision:** While something plays, BUIS writes `sensor.buis_<tv name>` in Home Assistant (playing / paused / idle, `media_title` = "NPO 1 · Journaal" or the film), 1.5 s after it settles so zapping isn't reported. Never for adult channels, films or series, nor when that can't be determined. Only with an HA login set. HA keeps no history of it (`recorder` excludes `sensor.buis_*`).
+**Why:** Jordy wants to see on the dashboard what is on each tv; Android TV Remote only gives the app and BUIS has no Cast session. This supersedes "nothing about what's playing goes to HA" (2026-12-10): it stays in the house and isn't kept.
+**Alternatives rejected:** a MediaSession (Android TV Remote doesn't pass its title on; ADB would, but needs a permanent debug connection); pushing to a webhook (needs an automation per tv).
+**Revisit if:** the profile that watches should be able to keep it off the dashboard, or a token without admin rights is wanted (writing states needs an admin).
