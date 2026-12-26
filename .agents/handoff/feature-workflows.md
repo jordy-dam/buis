@@ -14,8 +14,9 @@ moving, find it with `adb mdns services` or a scan of port 5555). The bedroom ru
 (private). main is pushed and equals origin/main (30b6e50, 2026-12-10). Decisions: `.agents/decisions/`.
 
 ## State
-**2026-12-26:** branch `fix/kijkmodus-pauze-muziek`, not committed: the pause/music fix, the led strip fix and
-series artwork via TMDB. Release of it on the living-room and bedroom tvs (14:10). Also on Yasper's tv (Chromecast HD, 14:15), first login still to do.
+**2026-12-26:** branch `fix/kijkmodus-pauze-muziek`, committed, not pushed or on main: the pause/music fix, the led strip
+fix, series artwork via TMDB, and `feature/kijkt-nu-ha` merged in (`sensor.buis_<tv name>` in Home Assistant). Release
+on all three tvs at 14:22, Yasper's Chromecast HD too (first login to do). To check: the strip after 22:00, the sensors.
 
 **Where we are** (all on main, pushed, on both tvs):
 - **2026-11-01:** OpenSubtitles (cba9a01), player Back (d28c807, bcd040b), Garage car per profile (34036e3),
