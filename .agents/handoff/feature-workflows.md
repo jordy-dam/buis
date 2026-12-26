@@ -14,6 +14,9 @@ moving, find it with `adb mdns services` or a scan of port 5555). The bedroom ru
 (private). main is pushed and equals origin/main (30b6e50, 2026-12-10). Decisions: `.agents/decisions/`.
 
 ## State
+**2026-12-26:** branch `fix/kijkmodus-pauze-muziek`, not committed: the pause/music fix, the led strip fix and
+series artwork via TMDB. Release of it on the living-room and bedroom tvs (14:10). Also on Yasper's tv (Chromecast HD, 14:15), first login still to do.
+
 **Where we are** (all on main, pushed, on both tvs):
 - **2026-11-01:** OpenSubtitles (cba9a01), player Back (d28c807, bcd040b), Garage car per profile (34036e3),
   text from a phone or Home Assistant (327c312, 50aec08), reminder bar (5e52d28), new logo + versionCode 2 (db9eb4f, b7c7f6a).

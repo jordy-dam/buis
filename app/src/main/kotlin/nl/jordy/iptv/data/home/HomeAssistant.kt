@@ -26,6 +26,7 @@ import java.io.IOException
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.math.roundToInt
 
 /** Where Home Assistant runs on the home network and the long-lived token made for BUIS in HA's profile page. */
 @Serializable
@@ -58,6 +59,9 @@ class HomeAssistantException(message: String) : IOException(message)
 interface HomeActions {
     /** Entity id → state ("on", "off", "playing"…) for [ids]; ids HA doesn't know are left out. */
     suspend fun states(ids: Collection<String>): Map<String, String>
+
+    /** Entity id → brightness in percent, for the lamps in [ids] that are on and can be dimmed. */
+    suspend fun levels(ids: Collection<String>): Map<String, Int>
 
     /** Remembers how [lights] are now (brightness, colour), so [restore] can put them back exactly. */
     suspend fun snapshot(lights: List<String>)
@@ -106,6 +110,17 @@ class HomeAssistant @Inject constructor(credentials: CredentialStore, http: OkHt
     suspend fun speakers(): List<HomeDevice> = pickableSpeakers(devices("media_player"))
 
     override suspend fun states(ids: Collection<String>): Map<String, String> {
+        return entities(ids).mapNotNull { (id, o) ->
+            o["state"]?.jsonPrimitive?.contentOrNull?.let { id to it }
+        }.toMap()
+    }
+
+    override suspend fun levels(ids: Collection<String>): Map<String, Int> = entities(ids).mapNotNull { (id, o) ->
+        val raw = (o["attributes"] as? JsonObject)?.get("brightness")?.jsonPrimitive?.contentOrNull?.toDoubleOrNull()
+        raw?.let { id to (it * 100 / 255).roundToInt().coerceIn(1, 100) }
+    }.toMap()
+
+    private suspend fun entities(ids: Collection<String>): Map<String, JsonObject> {
         if (ids.isEmpty()) return emptyMap()
         val login = login.first() ?: return emptyMap()
         val body = call(login, Request.Builder().url(api(login, "states")).get())
@@ -114,8 +129,7 @@ class HomeAssistant @Inject constructor(credentials: CredentialStore, http: OkHt
         return all.mapNotNull { e ->
             val o = e as? JsonObject ?: return@mapNotNull null
             val id = o["entity_id"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
-            val state = o["state"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
-            (id to state).takeIf { id in wanted }
+            (id to o).takeIf { id in wanted }
         }.toMap()
     }
 
