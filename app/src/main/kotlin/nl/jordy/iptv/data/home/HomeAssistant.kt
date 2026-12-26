@@ -78,11 +78,11 @@ interface HomeActions {
 }
 
 /**
- * Home Assistant's REST API on the local network. Nothing about what's playing goes there: only which
- * lights and speakers to switch. No login set = every action does nothing.
+ * Home Assistant's REST API on the local network: which lights and speakers to switch, and what this tv
+ * plays ([NowOnTv]). No login set = every action does nothing.
  */
 @Singleton
-class HomeAssistant @Inject constructor(credentials: CredentialStore, http: OkHttpClient) : HomeActions {
+class HomeAssistant @Inject constructor(credentials: CredentialStore, http: OkHttpClient) : HomeActions, StateSink {
     private val store = credentials.store("homeassistant.bin", HomeAssistantLogin.serializer(), "homeassistant-login")
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -166,6 +166,16 @@ class HomeAssistant @Inject constructor(credentials: CredentialStore, http: OkHt
         val body = buildJsonObject(data).toString().toRequestBody(JSON)
         call(login, Request.Builder().url(api(login, "services/$domain/$service")).post(body))
         Log.i(TAG, "$domain.$service")
+    }
+
+    /** Creates or overwrites a state in HA (it needs an admin's token); HA forgets it when it restarts. */
+    override suspend fun setState(entity: String, state: String, attributes: Map<String, String>) {
+        val login = login.first() ?: return
+        val body = buildJsonObject {
+            put("state", state)
+            put("attributes", JsonObject(attributes.mapValues { JsonPrimitive(it.value) }))
+        }.toString().toRequestBody(JSON)
+        call(login, Request.Builder().url(api(login, "states/$entity")).post(body))
     }
 
     private suspend fun version(login: HomeAssistantLogin): String {

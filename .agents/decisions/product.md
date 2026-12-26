@@ -277,3 +277,9 @@ Follow-up (2026-12-20): the live bar shows the Live-vertraging the channel plays
 **Why:** (1) Jordy saw titles without a preview. About one in eight series pointed at image servers that no longer answer; all 40 sampled posters exist at TMDB. The backdrops there (`<id>_tv_backdrop_0.jpg`) carry no TMDB file name, hence the fallback. (2) Jordy: closing BUIS sometimes switched the led strip off. Supersedes "at night only the sfeerlicht goes off" (2026-12-20). A leave that ran late could also switch off a strip someone had turned on since.
 **Alternatives rejected:** rewriting the links during the sync (rows whose fingerprint is unchanged are skipped, so the tvs would keep the old links).
 **Revisit if:** the strip still goes off while it was on before BUIS.
+
+## 2026-12-26 — What plays goes to Home Assistant, for the tv row on the dashboard
+**Decision:** While something plays, BUIS writes `sensor.buis_<tv name>` in Home Assistant (playing / paused / idle, `media_title` = "NPO 1 · Journaal" or the film), 1.5 s after it settles so zapping isn't reported. Never for adult channels, films or series, nor when that can't be determined. Only with an HA login set. HA keeps no history of it (`recorder` excludes `sensor.buis_*`).
+**Why:** Jordy wants to see on the dashboard what is on each tv; Android TV Remote only gives the app and BUIS has no Cast session. This supersedes "nothing about what's playing goes to HA" (2026-12-10): it stays in the house and isn't kept.
+**Alternatives rejected:** a MediaSession (Android TV Remote doesn't pass its title on; ADB would, but needs a permanent debug connection); pushing to a webhook (needs an automation per tv).
+**Revisit if:** the profile that watches should be able to keep it off the dashboard, or a token without admin rights is wanted (writing states needs an admin).

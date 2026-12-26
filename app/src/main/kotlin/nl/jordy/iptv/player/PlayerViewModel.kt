@@ -1,6 +1,8 @@
 package nl.jordy.iptv.player
 
 import nl.jordy.iptv.data.home.BioscoopModus
+import nl.jordy.iptv.data.home.NowOnTv
+import nl.jordy.iptv.data.home.NowOnTvReporter
 import nl.jordy.iptv.data.repo.WatchKind
 import android.content.Context
 import android.os.SystemClock
@@ -38,6 +40,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
@@ -151,6 +156,9 @@ data class LiveVersion(val streamId: Int, val label: String, val note: String?)
 /** One audio or subtitle track: its name and where it sits in the player's track groups. */
 data class TrackOption(val label: String, val group: Int, val track: Int, val online: Boolean = false)
 
+/** Long enough for the guide (it waits 400 ms itself), short enough that the dashboard feels live. */
+private const val NOW_ON_TV_DELAY_MS = 1_500L
+
 /** [TrackOption.group] of an OpenSubtitles file not fetched yet. */
 private const val ONLINE = -1
 
@@ -185,6 +193,7 @@ class PlayerViewModel @Inject constructor(
     frameRateStore: FrameRateStore,
     private val taste: TasteRepository,
     private val bioscoop: BioscoopModus,
+    private val nowOnTv: NowOnTv,
 ) : ViewModel() {
 
     val route = savedState.toRoute<PlayerRoute>()
@@ -248,6 +257,7 @@ class PlayerViewModel @Inject constructor(
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 if (isPlaying) playbackStarted = true
                 if (isPlaying) bioscoopStarted = true
+                if (isPlaying) playing.value = true
                 if (isPlaying && isLive && _state.value.catchup == null) {
                     liveStarted = true
                     if (_state.value.reconnecting) _state.update { it.copy(reconnecting = false) }
@@ -258,6 +268,7 @@ class PlayerViewModel @Inject constructor(
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
                 // Any pause counts, the pauzemoment's too; buffering doesn't change playWhenReady.
                 if (bioscoopStarted) if (playWhenReady) bioscoop.resume() else bioscoop.pause()
+                if (playing.value != null) playing.value = playWhenReady
                 if (isLive && !playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST && _state.value.catchup == null) {
                     _state.update { it.copy(replaying = true) }
                 }
@@ -449,6 +460,33 @@ class PlayerViewModel @Inject constructor(
 
     /** Set at the first frame playing, so a pause before that (loading) doesn't count. */
     private var bioscoopStarted = false
+
+    /** For Home Assistant: null until something played, then whether it plays or is paused. */
+    private val playing = MutableStateFlow<Boolean?>(null)
+
+    init {
+        viewModelScope.launch { reportNowOnTv() }
+    }
+
+    private suspend fun isAdult(item: WatchItem): Boolean {
+        if (item.type != ContentType.SERIES) return db.watchLog().isAdult(item.type, item.itemId)
+        // An episode has no category of its own, its series does.
+        val series = seriesId?.let { db.catalog().series(it) } ?: return true
+        return series.categoryId in db.catalog().adultCategoryIds(ContentType.SERIES)
+    }
+
+    /** Keeps [NowOnTv] at what's on screen; waits a moment, so zapping past channels isn't reported. */
+    private suspend fun reportNowOnTv() =
+        combine(_state, playing) { s, p -> listOf(s.title, s.now?.title, s.catchup?.title, p) }
+            .distinctUntilChanged()
+            .collectLatest {
+                val plays = playing.value ?: return@collectLatest
+                delay(NOW_ON_TV_DELAY_MS)
+                val item = watchItem ?: return@collectLatest
+                val adult = runCatching { isAdult(item) }.getOrDefault(true) // Not sure = not told.
+                val programme = _state.value.let { it.catchup ?: it.now }?.title.takeIf { item.type == ContentType.LIVE }
+                nowOnTv.show(this, if (adult) null else NowOnTvReporter.title(item.title, programme), plays)
+            }
 
     // Vanaf begin
 
@@ -1221,6 +1259,7 @@ class PlayerViewModel @Inject constructor(
     override fun onCleared() {
         // Closed while paused: still in BUIS, so back to the Kijkmodus.
         bioscoop.resume()
+        nowOnTv.clear(this)
         // Only if no newer player took over already (a reminder swaps one player for the next).
         watchItem?.takeIf { it.type == ContentType.LIVE }?.let { watchLog.onAir.compareAndSet(it.itemId, null) }
         healthEnd()
