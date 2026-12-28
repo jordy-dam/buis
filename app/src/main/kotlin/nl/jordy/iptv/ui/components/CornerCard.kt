@@ -1,5 +1,8 @@
 package nl.jordy.iptv.ui.components
 
+import nl.jordy.iptv.ui.theme.FocusFill
+import nl.jordy.iptv.ui.theme.PopupSurface
+import androidx.compose.foundation.border
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.tween
@@ -85,6 +88,9 @@ private val CardMaxWidth = 400.dp
 /** The player bar's fade: transparent at the top, dark at the bottom edge, no panel. */
 val BottomFade = Brush.verticalGradient(0f to Color.Transparent, 0.3f to Color.Black.copy(alpha = 0.55f), 1f to Color.Black.copy(alpha = 0.85f))
 
+/** The same at the top of the player, for the title and its buttons. */
+val TopFade = Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.8f), 0.7f to Color.Black.copy(alpha = 0.5f), 1f to Color.Transparent)
+
 /** Behind a [CornerCard]: the bottom of the screen fades, full width, like under the player bar. Put it in a full-screen Box. */
 @Composable
 fun BoxScope.CornerFade() {
@@ -93,3 +99,11 @@ fun BoxScope.CornerFade() {
         Box(Modifier.fillMaxWidth().height(460.dp).background(BottomFade))
     }
 }
+
+/**
+ * The box of every dialog and list that floats over a screen or the picture: see-through with a thin line.
+ * Denser than over the picture, as there is text behind it: the player passes [PopupSurface] itself.
+ */
+@Composable
+fun Modifier.popupPanel(surface: Color = PopupSurface.copy(alpha = 0.85f)): Modifier =
+    RoundedCornerShape(16.dp).let { background(surface, it).border(1.dp, FocusFill, it) }

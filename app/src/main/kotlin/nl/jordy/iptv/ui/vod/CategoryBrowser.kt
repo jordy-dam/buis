@@ -1,5 +1,6 @@
 package nl.jordy.iptv.ui.vod
 
+import nl.jordy.iptv.ui.components.GridGap
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -41,10 +42,21 @@ class FocusMemory {
     fun opened(key: String) { pending = key }
     /** True exactly once for the remembered tile. */
     fun consume(key: String): Boolean = (pending == key).also { if (it) pending = null }
+    /** The viewer is somewhere else by now: a tile that shows up later must not take focus. */
+    fun clear() { pending = null }
+}
+
+/** Focuses this tile when it is the one [memory] remembers. */
+@Composable
+fun Modifier.returnsFrom(memory: FocusMemory, key: String): Modifier {
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { if (memory.consume(key)) runCatching { focus.requestFocus() } }
+    return focusRequester(focus)
 }
 
 /** Grid posters: five columns fit even while the rail is open. */
 val GridPosterWidth: Dp = 84.dp
+private const val COLUMNS = 5
 
 /**
  * Films and Series, the same way as Live TV: categories (services and genres first) on the left,
@@ -62,7 +74,8 @@ fun <T : Any> CategoryBrowser(
     items: LazyPagingItems<T>,
     itemKey: (T) -> Int,
     focusMemory: FocusMemory,
-    tile: @Composable (item: T, modifier: Modifier) -> Unit,
+    /** [panelLeft]: a widening tile opens to the left, in the columns without room on the right. */
+    tile: @Composable (item: T, modifier: Modifier, panelLeft: Boolean) -> Unit,
     above: @Composable () -> Unit = {},
     /** Long-press or Menu on a category pins it to the top, or unpins it. */
     onPin: ((String) -> Unit)? = null,
@@ -97,11 +110,11 @@ fun <T : Any> CategoryBrowser(
                 Text(emptyText, style = MaterialTheme.typography.bodyMedium, color = TextSecondary, modifier = Modifier.padding(start = 4.dp, top = 16.dp))
             }
             LazyVerticalGrid(
-                columns = GridCells.Fixed(5),
+                columns = GridCells.Fixed(COLUMNS),
                 modifier = Modifier.fillMaxSize().focusRequester(gridFocus).focusRestorer(),
                 contentPadding = PaddingValues(start = 4.dp, end = 4.dp, top = 8.dp, bottom = 48.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(GridGap),
+                verticalArrangement = Arrangement.spacedBy(GridGap),
             ) {
                 items(items.itemCount, key = items.itemKey { "$selected/${itemKey(it)}" }) { index ->
                     val item = items[index] ?: return@items
@@ -109,7 +122,7 @@ fun <T : Any> CategoryBrowser(
                     LaunchedEffect(Unit) {
                         if (focusMemory.consume("$selected/${itemKey(item)}")) runCatching { focus.requestFocus() }
                     }
-                    tile(item, Modifier.focusRequester(focus))
+                    tile(item, Modifier.focusRequester(focus), index % COLUMNS >= 3)
                 }
             }
         }

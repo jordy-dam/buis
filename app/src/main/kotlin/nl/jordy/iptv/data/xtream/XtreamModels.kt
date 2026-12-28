@@ -63,6 +63,8 @@ data class MovieInfo(
     val year: Int?,
     val containerExtension: String?,
     val tmdbId: Int? = null,
+    /** "2003-05-15"; null when the provider sends none, or something else. */
+    val releaseDate: String? = null,
 )
 
 data class Episode(

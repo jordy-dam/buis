@@ -24,6 +24,14 @@ class LiveReconnectTest {
     }
 
     @Test
+    fun `a film keeps trying longer than live, as the viewer loses nothing by waiting`() {
+        val r = LiveReconnect(LiveReconnect.VOD_DELAYS_MS)
+        val waits = generateSequence { r.next() }.toList()
+        assertEquals(30_000L, waits.sum())
+        assertNull(r.next())
+    }
+
+    @Test
     fun `a stream that drops every few seconds still ends`() {
         val r = LiveReconnect()
         var now = 0L

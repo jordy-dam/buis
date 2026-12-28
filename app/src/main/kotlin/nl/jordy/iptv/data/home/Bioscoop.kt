@@ -36,6 +36,7 @@ enum class PickList { LIGHTS, AMBIENT, SPEAKERS }
  * [nightFrom] until [MORNING]): then it is bedtime and nothing comes back on.
  * [pause] is what a paused film does: a brightness, [RESTORE] (as it was, but never darker: sfeerlicht
  * that was off stays on) or [NOTHING].
+ * Off until switched on, and by day the lamps are left alone: only the music pauses.
  */
 data class BioscoopSettings(
     val lights: Set<String> = emptySet(),
@@ -43,7 +44,7 @@ data class BioscoopSettings(
     val ambient: Set<String> = emptySet(),
     /** Percent; low by default: 10 % was too bright for the led strip behind Jordy's tv (2026-12-10). */
     val ambientLevel: Int = 5,
-    val on: Boolean = true,
+    val on: Boolean = false,
     val start: Int = 0,
     val pause: Int = RESTORE,
     val music: Boolean = true,
@@ -164,6 +165,9 @@ class Bioscoop(private val house: HomeActions) {
     /** Speakers that were playing at enter and BUIS paused. */
     private var paused: List<String> = emptyList()
     private var onPause = false
+    /** The sun was up at enter: the lamps are not BUIS's business this time. */
+    var daylight = false
+        private set
 
     val active get() = settings != null
 
@@ -183,13 +187,15 @@ class Bioscoop(private val house: HomeActions) {
         }
         if (!all.on) return
         // HA unreachable: stay out, so the next enter (BUIS back on screen, HA back) tries again.
-        val st = house.states(all.lights + all.speakers + all.ambient)
+        val st = house.states(all.lights + all.speakers + all.ambient + SUN)
+        // No sun.sun in this house counts as dark.
+        daylight = st[SUN] == "above_horizon"
         val levels = house.levels(all.ambient)
         settings = all
         onPause = false
         // A lamp that is gone (unavailable) can't be switched on or restored.
-        lit = all.ambient.filter { st[it] == "on" || st[it] == "off" }.sorted()
-        dimmed = all.lights.filter { st[it] == "on" && it !in all.ambient }.sorted()
+        lit = if (daylight) emptyList() else all.ambient.filter { st[it] == "on" || st[it] == "off" }.sorted()
+        dimmed = if (daylight) emptyList() else all.lights.filter { st[it] == "on" && it !in all.ambient }.sorted()
         litFromOff = lit.filter { st[it] == "off" }
         litLevels = levels.filterKeys { it in lit && it !in litFromOff }
         if (wereOn.isNotEmpty()) house.snapshot(wereOn)
@@ -269,6 +275,10 @@ class Bioscoop(private val house: HomeActions) {
         val ours = litFromOff.filter { id -> now[id]?.let { abs(it - s.ambientLevel) <= 1 } ?: true }
         if (ours.isNotEmpty()) house.lights(ours, 0)
     }
+
+    private companion object {
+        const val SUN = "sun.sun"
+    }
 }
 
 /**
@@ -344,7 +354,7 @@ class BioscoopModus @Inject constructor(
 
     /**
      * The Test row. In the Kijkmodus: puts the room back and applies the settings again, so a change shows
-     * at once. With the Kijkmodus off: does it for three seconds and puts it back. Returns what it did, in Dutch.
+     * at once. With the Kijkmodus off, or by day: does it for three seconds and puts it back. Returns what it did, in Dutch.
      */
     suspend fun test(): String {
         val s = store.settings.first()
@@ -364,7 +374,8 @@ class BioscoopModus @Inject constructor(
                 }
             }
             done.await()
-            return "Opnieuw toegepast: " + what(s, on.size, lit.isNotEmpty()) + "."
+            // By day the Kijkmodus leaves the lamps alone, so the test shows them for a moment, below.
+            if (!machine.daylight) return "Opnieuw toegepast: " + what(s, on.size, lit.isNotEmpty()) + "."
         }
         if (on.isEmpty() && lit.isEmpty()) return "Geen van de gekozen lampen staat aan; BUIS zet alleen sfeerlicht aan."
         ha.snapshot(on.sorted() + lit.sorted())

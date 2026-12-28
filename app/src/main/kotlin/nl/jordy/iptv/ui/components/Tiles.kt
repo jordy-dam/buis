@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -70,7 +71,7 @@ import nl.jordy.iptv.ui.theme.RowSurface
 import nl.jordy.iptv.ui.theme.TextPrimary
 import nl.jordy.iptv.ui.theme.TextSecondary
 
-private val tileShape = RoundedCornerShape(10.dp)
+internal val tileShape = RoundedCornerShape(10.dp)
 
 /**
  * Two focus treatments (2g). Artwork (posters, episodes): scale ~1.1 and a thin light outline, as
@@ -124,44 +125,55 @@ fun PosterTile(
     label: String? = null,
     /** Seen (a film played 70% or more): a check bottom right. */
     watched: Boolean = false,
+    /** Given: a tile that keeps focus widens with a text panel. Loaded only then, from the device. */
+    details: (suspend () -> PosterDetails?)? = null,
+    /** In a wider frame that draws the focus border (see [GridPosterTile]): no border or growing of its own. */
+    framed: Boolean = false,
 ) {
+    val expanding = rememberExpanding(width, details)
     Card(
         onClick = onClick,
         onLongClick = onLongClick,
-        modifier = modifier.width(width).aspectRatio(2f / 3f).onMenuKey(onLongClick),
+        modifier = modifier.then(expanding?.modifier ?: Modifier.width(width).aspectRatio(2f / 3f)).onMenuKey(onLongClick),
         shape = CardDefaults.shape(tileShape),
-        scale = CardDefaults.scale(focusedScale = Focus.SCALE),
-        border = CardDefaults.border(focusedBorder = Focus.border),
-        colors = CardDefaults.colors(containerColor = SurfaceColor),
+        // 1.1 is too much for the wide card.
+        scale = CardDefaults.scale(focusedScale = if (framed) 1f else if (expanding?.open == true) 1.03f else Focus.SCALE),
+        border = CardDefaults.border(focusedBorder = if (framed) Border.None else Focus.border),
+        // Behind the text the background shows through a little (Jordy, 2026-12-28).
+        colors = CardDefaults.colors(containerColor = if (expanding?.open == true) SurfaceColor.copy(alpha = 0.35f) else SurfaceColor),
     ) {
+        // Card content is a Column: a Box, so the panel sits next to the poster.
         Box(Modifier.fillMaxSize()) {
-            // Fallback when there's no artwork (or it's broken): looks like a title card, not an error.
-            Text(
-                title,
-                style = MaterialTheme.typography.titleSmall,
-                color = TextPrimary,
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.align(Alignment.BottomStart).padding(10.dp),
-            )
-            if (imageUrl != null) {
-                AsyncImage(model = imageUrl, contentDescription = title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-            }
-            // Top right, like the heart and next to it: one corner for what's yours about a title.
-            if (favorite || watched) Row(Modifier.align(Alignment.TopEnd).padding(6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (watched) WatchedBadge()
-                if (favorite) FavoriteBadge()
-            }
-            if (label != null) {
+            expanding?.Panel(width)
+            Box(if (expanding == null) Modifier.fillMaxSize() else Modifier.width(width).fillMaxHeight()) {
+                // Fallback when there's no artwork (or it's broken): looks like a title card, not an error.
                 Text(
-                    label,
-                    style = MaterialTheme.typography.labelSmall,
+                    title,
+                    style = MaterialTheme.typography.titleSmall,
                     color = TextPrimary,
-                    modifier = Modifier.align(Alignment.TopStart).padding(5.dp)
-                        .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(4.dp)).padding(horizontal = 5.dp, vertical = 1.dp),
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.align(Alignment.BottomStart).padding(10.dp),
                 )
+                if (imageUrl != null) {
+                    AsyncImage(model = imageUrl, contentDescription = title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                }
+                // Top right, like the heart and next to it: one corner for what's yours about a title.
+                if (favorite || watched) Row(Modifier.align(Alignment.TopEnd).padding(6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (watched) WatchedBadge()
+                    if (favorite) FavoriteBadge()
+                }
+                if (label != null) {
+                    Text(
+                        label,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextPrimary,
+                        modifier = Modifier.align(Alignment.TopStart).padding(5.dp)
+                            .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(4.dp)).padding(horizontal = 5.dp, vertical = 1.dp),
+                    )
+                }
+                if (progress != null) ProgressBar(progress, Modifier.align(Alignment.BottomCenter))
             }
-            if (progress != null) ProgressBar(progress, Modifier.align(Alignment.BottomCenter))
         }
     }
 }

@@ -1,5 +1,6 @@
 package nl.jordy.iptv.ui.settings
 
+import nl.jordy.iptv.ui.components.popupPanel
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.focus.FocusDirection
@@ -42,6 +43,7 @@ import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.FilterAlt
 import androidx.compose.material.icons.filled.Audiotrack
 import androidx.compose.material.icons.filled.ClosedCaption
+import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material.icons.filled.Snooze
 import androidx.compose.material.icons.filled.Bedtime
@@ -80,6 +82,7 @@ import nl.jordy.iptv.ui.components.TvTextField
 import nl.jordy.iptv.data.repo.FollowRepository
 import nl.jordy.iptv.data.repo.FollowMatch
 import nl.jordy.iptv.ui.reminders.FollowDialog
+import nl.jordy.iptv.ui.reminders.WaitListDialog
 import nl.jordy.iptv.ui.reminders.CalendarDialog
 import nl.jordy.iptv.data.repo.CalendarRepository
 import nl.jordy.iptv.data.db.CalendarEntity
@@ -143,8 +146,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.res.painterResource
-import nl.jordy.iptv.ui.theme.SurfaceColor
 import nl.jordy.iptv.ui.theme.SurfaceRaised
+import nl.jordy.iptv.data.settings.PlaybackQuality
+import nl.jordy.iptv.data.settings.PlaybackQualityStore
+import nl.jordy.iptv.player.PlaybackSession
+import nl.jordy.iptv.ui.components.ignoreHeldKey
 import nl.jordy.iptv.ui.theme.TextSecondary
 import java.text.NumberFormat
 import java.time.Instant
@@ -179,6 +185,7 @@ class SettingsViewModel @Inject constructor(
     private val frameRateStore: FrameRateStore,
     private val idleStore: nl.jordy.iptv.data.settings.IdleTestbeeldStore,
     private val waitRepo: nl.jordy.iptv.data.repo.WaitRepository,
+    playbackQualityStore: PlaybackQualityStore,
 ) : ViewModel() {
     /** "Laat weten als hij er is": searches this profile waits for, set from Zoeken. */
     val waits = waitRepo.waits.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
@@ -208,6 +215,8 @@ class SettingsViewModel @Inject constructor(
     val liveDelaySummary = liveDelayStore.summary.stateIn(viewModelScope, SharingStarted.Eagerly, null)
     val liveDelayChannels = liveDelayStore.channelsBehind.stateIn(viewModelScope, SharingStarted.Eagerly, 0)
     fun cycleLiveDelay() = viewModelScope.launch { liveDelayStore.cycle() }
+
+    val playbackSessions = playbackQualityStore.sessions.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val matchFrameRate = frameRateStore.enabled.stateIn(viewModelScope, SharingStarted.Eagerly, false)
     fun toggleFrameRate() = viewModelScope.launch { frameRateStore.toggle() }
 
@@ -375,6 +384,9 @@ fun SettingsScreen(onRefreshCatalog: () -> Unit, onLoggedOut: () -> Unit, onEdit
     val followTerms by vm.followTerms.collectAsStateWithLifecycle()
     val followNext by vm.followNext.collectAsStateWithLifecycle()
     var editCalendars by remember { mutableStateOf(false) }
+    var showWaits by remember { mutableStateOf(false) }
+    var showQuality by remember { mutableStateOf(false) }
+    val playbackSessions by vm.playbackSessions.collectAsStateWithLifecycle()
     val calendars by vm.calendars.collectAsStateWithLifecycle()
     val calendarNext by vm.calendarNext.collectAsStateWithLifecycle()
     var editOpenSubtitles by remember { mutableStateOf(false) }
@@ -469,6 +481,7 @@ fun SettingsScreen(onRefreshCatalog: () -> Unit, onLoggedOut: () -> Unit, onEdit
                         value = "${liveDelay.label} · ca. ${liveDelay.offsetMs / 1000} s",
                         onClick = vm::cycleLiveDelay,
                     )
+                    SettingRow("Afspeelkwaliteit", PlaybackQuality.summary(playbackSessions), leading = Icons.Filled.Speed, onClick = { showQuality = true })
                     SettingRow(
                         "Beeldfrequentie volgen",
                         "De tv schakelt naar 24 Hz voor films en 50 Hz voor tv: vloeiender beweging, maar 1 à 2 s zwart bij het wisselen. Voor iedereen in huis.",
@@ -514,16 +527,14 @@ fun SettingsScreen(onRefreshCatalog: () -> Unit, onLoggedOut: () -> Unit, onEdit
                         toggle = prefs.autoSwitch,
                         onClick = vm::toggleAutoSwitch,
                     )
-                    // Set from Zoeken ("Laat weten als hij er is"); OK stops waiting.
-                    waits.forEach { w ->
-                        SettingRow(
-                            "Wachten op \"${w.term}\"",
-                            if (w.foundId == null) "Nog niet binnen. BUIS kijkt na elke catalogusvernieuwing." else "Binnen: ${w.foundTitle}",
-                            leading = Icons.Filled.HourglassEmpty,
-                            value = "Weghalen",
-                            onClick = { vm.stopWaiting(w.term) },
-                        )
-                    }
+                    // Set from Zoeken ("Laat weten als hij er is"); one row, as the list can get long.
+                    SettingRow(
+                        "Waar je op wacht",
+                        "Films en series die er nog niet zijn; BUIS meldt het als ze binnenkomen.",
+                        leading = Icons.Filled.HourglassEmpty,
+                        value = when (waits.size) { 0 -> "Niets"; 1 -> "1 titel"; else -> "${waits.size} titels" },
+                        onClick = { showWaits = true },
+                    )
                 }
                 Section.REST -> {
                     SettingRow("Slaaptimer", leading = Icons.Filled.Snooze, value = if (prefs.sleepMinutes == 0) "Uit" else "${prefs.sleepMinutes} min", onClick = vm::cycleSleepTimer, modifier = top)
@@ -597,6 +608,7 @@ fun SettingsScreen(onRefreshCatalog: () -> Unit, onLoggedOut: () -> Unit, onEdit
     if (editFollows) {
         FollowDialog(followTerms, followNext, vm::follow, vm::unfollow, onDismiss = { editFollows = false })
     }
+    if (showWaits) WaitListDialog(waits, onRemove = { vm.stopWaiting(it) }, onDismiss = { showWaits = false })
     if (editCalendars) {
         CalendarDialog(
             calendars, calendarNext, CalendarRepository.presets, vm::searchChannels, vm::addCalendar, vm::setCalendarChannel, vm::removeCalendar,
@@ -606,6 +618,7 @@ fun SettingsScreen(onRefreshCatalog: () -> Unit, onLoggedOut: () -> Unit, onEdit
     if (pickCountries) {
         CountryDialog(countries, prefs.preferredCountries, vm::toggleCountry, onDismiss = { pickCountries = false })
     }
+    if (showQuality) PlaybackQualityDialog(playbackSessions, onDismiss = { showQuality = false })
     if (editOpenSubtitles) OpenSubtitlesDialog(
         current = openSubtitlesLogin,
         onSave = vm::saveOpenSubtitles,
@@ -778,6 +791,30 @@ private fun danger() = androidx.compose.ui.graphics.Color(if (onLight()) 0xFFB42
  * What a step costs, before taking it: a check for what stays, a cross for what goes. Focus starts on Annuleren, since
  * both uses throw something away.
  */
+/** How the last few sessions on this tv went, and the likely cause when they didn't. */
+@Composable
+private fun PlaybackQualityDialog(sessions: List<PlaybackSession>, onDismiss: () -> Unit) {
+    val close = remember { FocusRequester() }
+    val time = remember { DateTimeFormatter.ofPattern("EEE d MMM HH:mm", Locale.forLanguageTag("nl-NL")).withZone(ZoneId.systemDefault()) }
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(
+            Modifier.ignoreHeldKey().popupPanel().padding(32.dp).width(720.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text("Afspeelkwaliteit", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(bottom = 8.dp))
+            if (sessions.isEmpty()) Text(PlaybackQuality.summary(sessions), style = MaterialTheme.typography.bodyLarge)
+            sessions.take(6).forEach {
+                Column {
+                    Text("${time.format(Instant.ofEpochMilli(it.at))} · ${PlaybackQuality.explain(it.verdict)}", style = MaterialTheme.typography.bodyMedium)
+                    Text(PlaybackQuality.line(it), style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                }
+            }
+            PrimaryButton("Sluiten", onDismiss, Modifier.padding(top = 8.dp).focusRequester(close))
+        }
+    }
+    LaunchedEffect(Unit) { close.requestFocus() }
+}
+
 @Composable
 private fun ConsequenceDialog(
     title: String,
@@ -791,7 +828,7 @@ private fun ConsequenceDialog(
     val cancel = remember { FocusRequester() }
     Dialog(onDismissRequest = onDismiss) {
         Column(
-            Modifier.background(SurfaceColor, RoundedCornerShape(16.dp)).padding(32.dp).width(520.dp),
+            Modifier.popupPanel().padding(32.dp).width(520.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(title, style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(bottom = 8.dp))
@@ -820,7 +857,7 @@ private fun CountryDialog(countries: List<String>, selected: Set<String>, onTogg
     val first = remember { FocusRequester() }
     Dialog(onDismissRequest = onDismiss) {
         Column(
-            Modifier.background(SurfaceColor, RoundedCornerShape(16.dp)).padding(32.dp).width(420.dp).heightIn(max = 460.dp),
+            Modifier.popupPanel().padding(32.dp).width(420.dp).heightIn(max = 460.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text("Voorkeurslanden", style = MaterialTheme.typography.headlineMedium)

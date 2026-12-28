@@ -1,6 +1,6 @@
 package nl.jordy.iptv.ui.reminders
 
-import androidx.compose.foundation.background
+import nl.jordy.iptv.ui.components.popupPanel
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -48,7 +48,6 @@ import nl.jordy.iptv.ui.components.SecondaryButton
 import nl.jordy.iptv.ui.components.TvTextField
 import nl.jordy.iptv.ui.components.ignoreHeldKey
 import nl.jordy.iptv.ui.home.whenLabel
-import nl.jordy.iptv.ui.theme.SurfaceColor
 import nl.jordy.iptv.ui.theme.TextSecondary
 
 /** Where the dialog is: the list, picking a calendar, or picking its channel. */
@@ -104,7 +103,7 @@ internal fun CalendarDialog(
 
     Dialog(onDismissRequest = { if (step == Step.List) onDismiss() else step = Step.List }) {
         Column(
-            Modifier.ignoreHeldKey().background(SurfaceColor, RoundedCornerShape(16.dp)).padding(32.dp).width(560.dp).heightIn(max = 600.dp),
+            Modifier.ignoreHeldKey().popupPanel().padding(32.dp).width(560.dp).heightIn(max = 600.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             when (val s = step) {

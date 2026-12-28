@@ -1,6 +1,6 @@
 package nl.jordy.iptv.ui.settings
 
-import androidx.compose.foundation.background
+import nl.jordy.iptv.ui.components.popupPanel
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Lightbulb
@@ -59,7 +58,6 @@ import nl.jordy.iptv.ui.components.PrimaryButton
 import nl.jordy.iptv.ui.components.SecondaryButton
 import nl.jordy.iptv.ui.components.TvTextField
 import nl.jordy.iptv.ui.components.ignoreHeldKey
-import nl.jordy.iptv.ui.theme.SurfaceColor
 import nl.jordy.iptv.ui.theme.TextSecondary
 import javax.inject.Inject
 
@@ -115,9 +113,9 @@ class BioscoopViewModel @Inject constructor(
 
 /** The left pane's line for Kijkmodus. */
 fun bioscoopSummary(login: HomeAssistantLogin?, s: BioscoopSettings): String = when {
+    !s.on -> "Uit"
     login == null -> "Niet ingesteld"
     s.lights.isEmpty() && s.speakers.isEmpty() -> "Kies lampen"
-    !s.on -> "Uit"
     s.nightFrom == BioscoopSettings.NIGHT_OFF -> "Aan"
     else -> "Aan · nachtrust vanaf %02d:00".format(s.nightFrom)
 }
@@ -135,14 +133,23 @@ fun BioscoopRows(top: Modifier, vm: BioscoopViewModel) {
     var pick by remember { mutableStateOf<PickList?>(null) }
 
     SettingRow(
+        "Kijkmodus",
+        "Dimt de lampen en pauzeert de muziek zolang BUIS in beeld is op deze tv; de lampen alleen als het donker is.",
+        leading = Icons.Filled.Movie,
+        toggle = s.on,
+        onClick = vm::toggleOn,
+        modifier = top,
+    )
+    // Switched off, the link stays reachable: it also feeds the dashboard sensor, so it must be removable.
+    if (s.on || login != null) SettingRow(
         "Home Assistant",
-        "Lampen en muziek zolang BUIS in beeld is, voor deze tv. Er gaat niets naar HA over wat er speelt.",
+        if (s.on) "Voor de lampen en muziek. HA hoort ook wat er speelt, voor je dashboard."
+        else "Vertelt Home Assistant nog wel wat er speelt. Verwijder de koppeling om dat te stoppen.",
         leading = Icons.Filled.Home,
         value = login?.url?.substringAfter("://") ?: "Niet ingesteld",
         onClick = { editLogin = true },
-        modifier = top,
     )
-    if (login != null) {
+    if (s.on && login != null) {
         SettingRow(
             "Lampen",
             "BUIS dimt alleen lampen die aan staan, en zet ze daarna terug zoals ze waren.",
@@ -151,33 +158,29 @@ fun BioscoopRows(top: Modifier, vm: BioscoopViewModel) {
             onClick = { pick = PickList.LIGHTS },
         )
         SettingRow("Speakers", leading = Icons.Filled.Speaker, value = count(s.speakers.size, "speaker", "speakers"), onClick = { pick = PickList.SPEAKERS })
-        Header("Kijkmodus", "Zodra BUIS in beeld komt. Ga je naar Home, een andere app of zet je de tv uit, dan gaat alles terug.")
-        SettingRow("Kijkmodus", leading = Icons.Filled.Movie, toggle = s.on, onClick = vm::toggleOn)
-        if (s.on) {
-            SettingRow("Lampen-stand", leading = Icons.Filled.PlayArrow, value = BioscoopSettings.startLabel(s.start), onClick = vm::cycleStart)
-            SettingRow("Lampen bij pauze", leading = Icons.Filled.Pause, value = BioscoopSettings.pauseLabel(s.pause), onClick = vm::cyclePause)
-            SettingRow(
-                "Sfeerlicht",
-                "Gaat aan, ook als hij uit stond, zoals een ledstrip achter de tv. Daarna weer zoals het was.",
-                leading = Icons.Filled.Lightbulb,
-                value = if (s.ambient.isEmpty()) "Geen" else count(s.ambient.size, "lamp", "lampen"),
-                onClick = { pick = PickList.AMBIENT },
-            )
-            if (s.ambient.isNotEmpty()) SettingRow(
-                "Sfeerlicht-stand",
-                leading = Icons.Filled.Tune,
-                value = "${s.ambientLevel} %",
-                onClick = vm::cycleAmbientLevel,
-            )
-            SettingRow("Muziek pauzeren", "Speelt daarna weer verder.", leading = Icons.Filled.MusicNote, toggle = s.music, onClick = vm::toggleMusic)
-            SettingRow(
-                "Nachtrust",
-                "Verlaat je BUIS 's avonds laat, dan blijft alles zo: de lampen gaan niet terug en de muziek gaat niet weer aan. Tot 06:00.",
-                leading = Icons.Filled.Bedtime,
-                value = BioscoopSettings.nightLabel(s.nightFrom),
-                onClick = vm::cycleNight,
-            )
-        }
+        SettingRow("Lampen-stand", leading = Icons.Filled.PlayArrow, value = BioscoopSettings.startLabel(s.start), onClick = vm::cycleStart)
+        SettingRow("Lampen bij pauze", leading = Icons.Filled.Pause, value = BioscoopSettings.pauseLabel(s.pause), onClick = vm::cyclePause)
+        SettingRow(
+            "Sfeerlicht",
+            "Gaat aan, ook als hij uit stond, zoals een ledstrip achter de tv. Daarna weer zoals het was.",
+            leading = Icons.Filled.Lightbulb,
+            value = if (s.ambient.isEmpty()) "Geen" else count(s.ambient.size, "lamp", "lampen"),
+            onClick = { pick = PickList.AMBIENT },
+        )
+        if (s.ambient.isNotEmpty()) SettingRow(
+            "Sfeerlicht-stand",
+            leading = Icons.Filled.Tune,
+            value = "${s.ambientLevel} %",
+            onClick = vm::cycleAmbientLevel,
+        )
+        SettingRow("Muziek pauzeren", "Speelt daarna weer verder.", leading = Icons.Filled.MusicNote, toggle = s.music, onClick = vm::toggleMusic)
+        SettingRow(
+            "Nachtrust",
+            "Verlaat je BUIS 's avonds laat, dan blijft alles zo: de lampen gaan niet terug en de muziek gaat niet weer aan. Tot 06:00.",
+            leading = Icons.Filled.Bedtime,
+            value = BioscoopSettings.nightLabel(s.nightFrom),
+            onClick = vm::cycleNight,
+        )
         Header("Proberen")
         SettingRow(
             "Testen",
@@ -251,7 +254,7 @@ private fun HomeAssistantDialog(
     }
     Dialog(onDismissRequest = onDismiss) {
         Column(
-            Modifier.ignoreHeldKey().background(SurfaceColor, RoundedCornerShape(16.dp)).padding(32.dp).width(560.dp),
+            Modifier.ignoreHeldKey().popupPanel().padding(32.dp).width(560.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
             Text("Home Assistant", style = MaterialTheme.typography.headlineMedium)
@@ -309,7 +312,7 @@ private fun DevicePickDialog(
     fun close() = if (room != null) { cameFrom = room; room = null } else onDismiss()
     Dialog(onDismissRequest = ::close) {
         Column(
-            Modifier.background(SurfaceColor, RoundedCornerShape(16.dp)).padding(32.dp).width(480.dp).heightIn(max = 520.dp),
+            Modifier.popupPanel().padding(32.dp).width(480.dp).heightIn(max = 520.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(room ?: title, style = MaterialTheme.typography.headlineMedium)

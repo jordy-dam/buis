@@ -49,4 +49,12 @@ class AutoplayTest {
         assertFalse(Autoplay.asksFirst(2))
         assertTrue(Autoplay.asksFirst(3))
     }
+
+    @Test
+    fun `the next episode is at hand from 90 percent, long credits included`() {
+        val duration = 50 * 60_000L
+        assertFalse(Autoplay.nearEnd(44 * 60_000L, duration))
+        assertTrue(Autoplay.nearEnd(45 * 60_000L, duration))
+        assertFalse("no duration, no guess", Autoplay.nearEnd(45 * 60_000L, 0))
+    }
 }

@@ -25,6 +25,7 @@ class BioscoopTest {
         speakers = setOf("media_player.woonkamer", "media_player.keuken"),
         ambient = setOf("light.strip"),
         ambientLevel = 1,
+        on = true,
         start = 5,
         pause = BioscoopSettings.RESTORE,
         music = true,
@@ -246,6 +247,28 @@ class BioscoopTest {
         b.pause()
         b.resume()
         assertEquals(emptyList<String>(), house.calls)
+    }
+
+    @Test
+    fun `by day the lamps are left alone, the music still pauses and plays again`() = runTest {
+        house.states = house.states + ("sun.sun" to "above_horizon")
+        val b = Bioscoop(house)
+        b.enter(settings)
+        b.pause()
+        b.resume()
+        b.leave(night = false)
+        assertEquals(listOf("pause [media_player.woonkamer]", "play [media_player.woonkamer]"), house.calls)
+    }
+
+    @Test
+    fun `a sun below the horizon or no sun at all counts as dark`() = runTest {
+        for (sun in listOf(mapOf("sun.sun" to "below_horizon"), emptyMap())) {
+            house.calls.clear()
+            house.states = house.states - "sun.sun" + sun
+            val b = Bioscoop(house)
+            b.enter(settings)
+            assertTrue("$sun", "lights [light.kast] 5" in house.calls)
+        }
     }
 
     @Test

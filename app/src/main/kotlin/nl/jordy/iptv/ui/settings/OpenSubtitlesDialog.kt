@@ -1,12 +1,11 @@
 package nl.jordy.iptv.ui.settings
 
-import androidx.compose.foundation.background
+import nl.jordy.iptv.ui.components.popupPanel
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -28,7 +27,6 @@ import nl.jordy.iptv.ui.components.PrimaryButton
 import nl.jordy.iptv.ui.components.SecondaryButton
 import nl.jordy.iptv.ui.components.TvTextField
 import nl.jordy.iptv.ui.components.ignoreHeldKey
-import nl.jordy.iptv.ui.theme.SurfaceColor
 import nl.jordy.iptv.ui.theme.TextSecondary
 
 /**
@@ -62,7 +60,7 @@ fun OpenSubtitlesDialog(
     }
     Dialog(onDismissRequest = onDismiss) {
         Column(
-            Modifier.ignoreHeldKey().background(SurfaceColor, RoundedCornerShape(16.dp)).padding(32.dp).width(560.dp),
+            Modifier.ignoreHeldKey().popupPanel().padding(32.dp).width(560.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
             Text("OpenSubtitles", style = MaterialTheme.typography.headlineMedium)

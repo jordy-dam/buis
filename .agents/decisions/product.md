@@ -283,3 +283,32 @@ Follow-up (2026-12-20): the live bar shows the Live-vertraging the channel plays
 **Why:** Jordy wants to see on the dashboard what is on each tv; Android TV Remote only gives the app and BUIS has no Cast session. This supersedes "nothing about what's playing goes to HA" (2026-12-10): it stays in the house and isn't kept.
 **Alternatives rejected:** a MediaSession (Android TV Remote doesn't pass its title on; ADB would, but needs a permanent debug connection); pushing to a webhook (needs an automation per tv).
 **Revisit if:** the profile that watches should be able to keep it off the dashboard, or a token without admin rights is wanted (writing states needs an admin).
+
+## 2026-12-28 — Player and viewing comfort: fast forward instead of an intro jump, the next episode from 90%, controls along the edges
+**Decision:** (1) The learned "Intro overslaan" jump is gone; the bar has fast forward with the picture on, 2× · 3× · 5×, without sound; Terug or play goes back to normal. (2) From 90% of an episode Down lands on "Volgende aflevering" (a hint says so for 10 s); the button is in the bar all along. The 20-second countdown is unchanged. (3) Title, info, sound and subtitles sit at the top, the progress line and playing controls at the bottom, buttons 40 dp instead of 48. (4) "Verder kijken" has one tile per series and brings the next episode when the last one was finished; for series seen to the end BUIS asks the provider for new episodes at most twice a day. (5) The Kijkmodus is off until switched on, and leaves the lamps alone while the sun is up (`sun.sun`). (6) A poster on Home that keeps focus widens with facts and plot. (7) Zoeken has a button that empties the field.
+**Why:** Jordy: the intro jump landed 3–4 minutes too far (one learned spot per series, any forward seek taught it, cold opens differ); the question for the next episode came after minutes of credits; the bar was too big and all at the bottom; the lamps went on and off by day.
+**Alternatives rejected:** double-press Right for fast forward (two quick steps of 10 s are normal use); a next-episode card with focus at 90% (an OK meant as pause would skip the end); video previews (each one takes a connection of the subscription); dropping `series_intro` (a migration for nothing: the table stays, unused).
+**Revisit if:** the intro is still too much work, or 90% comes too early on short episodes.
+
+## 2026-12-28 — Buffers per kind and device, and playback is measured
+**Decision:** Films keep 10 s behind and up to 120 s ahead, live keeps its replay minute (20 s on small devices); the byte budget is 3/8 of what Android gives the app (48–128 MB). After a stall a film waits for 8 s of buffer. Every session of a minute or more is measured (waits, missed frames, needed and received Mbit/s) and shown in Instellingen → Kijken → Afspeelkwaliteit, and in logcat as `BUIS-quality`. No titles are stored there.
+**Why:** Yasper's Chromecast stutters while YouTube and Netflix run fine. The played minute came out of the same memory as the buffer ahead, so heavy films had little left. Whether that is the cause there is not proven: the measurement tells a slow stream from a device that can't keep up.
+**Revisit if:** the measurements there say "stream te traag" (then wifi or a lighter version) or "apparaat houdt het niet bij".
+
+## 2026-12-28 — Home is three rows on one screen
+Jordy found Home too much scrolling. No tabs on top (a second menu next to the rail), but fewer rows: Verder kijken,
+Nu op tv (what the profile follows, then the channels of all own guides, each once) and Voor jou (films and series in
+turn, rating tiles at the end). The line under a row is gone; what's left to watch and why something is suggested are
+on the widened card.
+
+## 2026-12-28 — A film or episode resumes by itself after a dropped connection
+Five tries (1, 2, 4, 8, 15 s) from the same spot, with a message over the picture; then the error with "Opnieuw proberen", which also goes on where it stopped. Live already did this. Not retried when the provider refuses the stream.
+
+## 2026-12-28 — Subtitle size and font in the player's own list, per tv
+Grootte (Klein, Normaal, Groot) and Lettertype (Standaard, Vet, Smal, Met schreef) sit above the languages, so the change shows on the line being said. Per tv, not per profile: it depends on the screen and the couch. The tv's caption settings give the text colour and size; never a box behind the text (Jordy), a black outline instead. Sizes that a file brings itself are ignored, they can make one film's lines bigger than the next one's. Subtitles that are part of the picture (most "NEDERLANDS" titles) can't change; those lists have no such rows. Dutch and English always come first in the language lists.
+
+## 2026-12-28 — Film series stand in order of release in Zoeken and Favorieten
+**Decision:** parts of one series sit together where the first of them was, oldest first (`FilmSeries`). The provider names no series, so they are recognised by title; a single shared word only counts with a shared actor or director. The date comes from the provider's film details (schema 36, `movie_info.releaseDate`), looked up only for films that need it and then kept.
+**Alternatives rejected:** TMDB collections (exact, but an outside call and a key); fetching all film details again for the date (21,000 requests per tv).
+**Not:** the Films grids, which keep the provider's order (Top 100, newest first), and tv series.
+**Revisit if:** series with unrelated titles (James Bond) should group too; that needs TMDB.

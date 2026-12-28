@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -42,6 +41,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.transformLatest
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import nl.jordy.iptv.data.repo.FilmSeriesOrder
 import kotlinx.coroutines.launch
 import nl.jordy.iptv.data.db.FavoriteEntity
 import nl.jordy.iptv.data.db.GuideChannelEntity
@@ -54,10 +56,16 @@ import nl.jordy.iptv.data.xtream.NameParser
 import nl.jordy.iptv.ui.PlayerRoute
 import nl.jordy.iptv.ui.components.ChannelTile
 import nl.jordy.iptv.ui.components.ListItemSurface
-import nl.jordy.iptv.ui.components.PosterTile
+import nl.jordy.iptv.ui.components.GridGap
+import nl.jordy.iptv.ui.components.GridPosterTile
+import nl.jordy.iptv.ui.components.PosterTexts
+import nl.jordy.iptv.ui.vod.GridPosterWidth
+import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
 import nl.jordy.iptv.ui.components.rememberNowAndNext
 import nl.jordy.iptv.ui.theme.TextSecondary
 import javax.inject.Inject
+
+private const val COLUMNS = 5
 
 /** What the left column of Favorieten can show on the right. */
 sealed interface FavoritesEntry {
@@ -78,11 +86,21 @@ class FavoritesViewModel @Inject constructor(
     private val library: LibraryRepository,
     private val guides: GuideRepository,
     private val epg: EpgRepository,
+    private val texts: PosterTexts,
+    private val series: FilmSeriesOrder,
 ) : ViewModel() {
+    suspend fun details(f: FavoriteEntity) = if (f.type == ContentType.MOVIE) texts.movie(f.itemId) else texts.series(f.itemId)
     suspend fun nowAndNext(streamId: Int) = epg.nowAndNext(streamId)
 
-    val state = combine(guides.guides, library.favorites()) { g, favs ->
-        FavoritesState(g, favs.filter { it.type == ContentType.MOVIE }, favs.filter { it.type == ContentType.SERIES })
+    /** Newest first, but the parts of a film series together, in order of release. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val favorites = library.favorites().transformLatest { favs ->
+        val (movies, shows) = favs.filter { it.type == ContentType.MOVIE } to favs.filter { it.type == ContentType.SERIES }
+        for (fetch in listOf(false, true)) emit(series.order(movies, fetch, { it.itemId }, { it.name }, { null }) to shows)
+    }
+
+    val state = combine(guides.guides, favorites) { g, (movies, shows) ->
+        FavoritesState(g, movies, shows)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     private val picked = MutableStateFlow<FavoritesEntry?>(null)
@@ -226,16 +244,19 @@ fun FavoritesScreen(
                 is FavoritesEntry.OfType -> {
                     val items = if (e.type == ContentType.MOVIE) s.movies else s.series
                     LazyVerticalGrid(
-                        columns = GridCells.Fixed(5),
+                        columns = GridCells.Fixed(COLUMNS),
                         modifier = Modifier.fillMaxSize().focusRequester(contentFocus).focusRestorer(),
                         contentPadding = PaddingValues(start = 4.dp, end = 4.dp, top = 8.dp, bottom = 48.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(GridGap),
+                        verticalArrangement = Arrangement.spacedBy(GridGap),
                     ) {
-                        items(items, key = { "${e.type}/${it.itemId}" }) { f ->
-                            PosterTile(
+                        gridItemsIndexed(items, key = { _, it -> "${e.type}/${it.itemId}" }) { i, f ->
+                            GridPosterTile(
                                 title = NameParser.parse(f.name).title,
                                 imageUrl = f.imageUrl,
+                                width = GridPosterWidth,
+                                panelLeft = i % COLUMNS >= 3,
+                                details = { vm.details(f) },
                                 favorite = true,
                                 watched = nl.jordy.iptv.ui.components.LocalWatchedFilms.current.let { w -> if (e.type == ContentType.MOVIE) w.has(f.itemId) else w.hasSeries(f.itemId) },
                                 onClick = { if (e.type == ContentType.MOVIE) onOpenMovie(f.itemId) else onOpenSeries(f.itemId) },

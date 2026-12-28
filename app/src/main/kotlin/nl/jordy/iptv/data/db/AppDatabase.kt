@@ -38,7 +38,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         WatchedEpisodeEntity::class,
         WaitEntity::class,
     ],
-    version = 35,
+    version = 36,
     exportSchema = true,
     autoMigrations = [
         AutoMigration(from = 1, to = 2, spec = AppDatabase.CatalogResync::class),
@@ -102,6 +102,8 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         AutoMigration(from = 33, to = 34),
         // "Laat weten als hij er is": a new, empty table.
         AutoMigration(from = 34, to = 35),
+        // movie_info.releaseDate: film series in order of release (Zoeken, Favorieten); filled as films are looked up.
+        AutoMigration(from = 35, to = 36),
     ],
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -121,7 +123,6 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun calendars(): CalendarDao
     abstract fun watchLog(): WatchLogDao
     abstract fun channelHealth(): ChannelHealthDao
-    abstract fun seriesIntro(): SeriesIntroDao
     abstract fun taste(): TasteDao
 
     /**

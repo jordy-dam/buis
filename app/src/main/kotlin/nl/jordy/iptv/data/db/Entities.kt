@@ -317,6 +317,8 @@ data class MovieInfoEntity(
     val tmdbId: Int? = null,
     /** Running time from `get_vod_info`, for the length filter at Films; null when the provider has none. */
     val durationSecs: Int? = null,
+    /** "2003-05-15" from `get_vod_info`; null when the provider has none or the film was looked up before schema 36. */
+    val releaseDate: String? = null,
 )
 
 /** A search term a profile follows ("Formule 1", "FC Utrecht"): matching programmes get a reminder. */
@@ -454,7 +456,7 @@ data class ChannelSwapEntity(
     val at: Long,
 )
 
-/** Where a series' intro (and recap) ends, learned from how the household skips it; see [nl.jordy.iptv.player.IntroLearner]. */
+/** Not used since 2026-12-28 (fast forward replaced the learned intro jump); kept so the household's database needs no migration. */
 @Entity(tableName = "series_intro")
 data class SeriesIntroEntity(
     @PrimaryKey val seriesId: Int,

@@ -1,5 +1,11 @@
 package nl.jordy.iptv.ui.player
 
+import androidx.media3.ui.CaptionStyleCompat
+import android.view.accessibility.CaptioningManager
+import android.graphics.Typeface
+import nl.jordy.iptv.data.settings.SubtitleStyle
+import nl.jordy.iptv.ui.theme.PopupSurface
+import nl.jordy.iptv.ui.components.popupPanel
 import android.view.KeyEvent
 import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
@@ -10,7 +16,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -117,6 +122,9 @@ import androidx.compose.material.icons.filled.Whatshot
 import nl.jordy.iptv.data.repo.Taste
 import nl.jordy.iptv.ui.components.CornerFade
 import nl.jordy.iptv.ui.components.BottomFade
+import nl.jordy.iptv.ui.components.TopFade
+import androidx.compose.material.icons.filled.FastForward
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import nl.jordy.iptv.ui.components.PrimaryButton
 import nl.jordy.iptv.ui.components.SecondaryButton
 import androidx.compose.ui.unit.Dp
@@ -126,11 +134,9 @@ import nl.jordy.iptv.ui.components.Focus
 import nl.jordy.iptv.ui.components.ignoreHeldKey
 import nl.jordy.iptv.ui.components.ProgressBar
 import nl.jordy.iptv.ui.components.ChannelTile
-import nl.jordy.iptv.ui.components.ChoiceSize
 import nl.jordy.iptv.ui.components.rememberNowAndNext
 import nl.jordy.iptv.ui.components.progress
 import nl.jordy.iptv.ui.theme.SurfaceRaised
-import nl.jordy.iptv.ui.theme.SurfaceColor
 import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.foundation.layout.height
@@ -142,8 +148,6 @@ import coil3.compose.AsyncImage
 import nl.jordy.iptv.ui.theme.BrandText
 import nl.jordy.iptv.ui.theme.Live
 import nl.jordy.iptv.ui.theme.SafeArea
-import nl.jordy.iptv.ui.theme.PopupSurface
-import nl.jordy.iptv.ui.theme.FocusFill
 import nl.jordy.iptv.ui.theme.FocusBar
 import nl.jordy.iptv.ui.theme.TextOnLight
 import nl.jordy.iptv.ui.theme.TextPrimary
@@ -164,6 +168,9 @@ private const val BAR_FADE_OUT_MS = 350
 /** How long the progress line waits after the last Left/Right before it seeks there. */
 private const val SCRUB_SETTLE_MS = 800L
 
+/** How long the "Volgende aflevering" hint shows. */
+private const val HINT_MS = 10_000L
+
 /** How long after a pop-up went an OK still counts as meant for it (and is dropped). */
 private const val CARD_GRACE_MS = 700L
 
@@ -171,12 +178,13 @@ private const val CARD_GRACE_MS = 700L
 private enum class Choice { AUDIO, SUBTITLES, VERSIONS }
 
 /**
- * The player. Everything you steer sits in one bar at the bottom: title, progress, and a row of round
- * controls that never move. Two modes, never mixed: without the buttons Up/Down zap (live), Left/Right
- * open the bar on the progress line with the first step taken (a film) or on −10/+10 (live), and OK
- * opens it on play/pause, pausing a film at once; a long OK in live opens the channel list. From then
- * on every arrow moves within the bar, Up to the progress line to scrub. Audio and subtitles open
- * their choices in place, above their button. Only Back leaves, the innermost layer first.
+ * The player. What you steer sits along the edges, so the middle of the picture stays free: at the top
+ * the title with info, sound and subtitles, at the bottom the progress line and the playing controls.
+ * Two modes, never mixed: without the buttons Up/Down zap (live), Left/Right open the controls on the
+ * progress line with the first step taken (a film) or on −10/+10 (live), and OK opens them on
+ * play/pause, pausing a film at once; a long OK in live opens the channel list. From then on every arrow
+ * moves within the controls: Up from the buttons to the line, Up again to the top. Sound and subtitles
+ * open their choices in place, under their button. Only Back leaves, the innermost layer first.
  */
 @OptIn(UnstableApi::class)
 @Composable
@@ -228,9 +236,10 @@ fun PlayerScreen(onExit: () -> Unit, vm: PlayerViewModel = hiltViewModel()) {
     // A Back seen going down while the bar was up: its release hides the bar.
     var backFor by remember { mutableStateOf<BackFor?>(null) }
 
-    LaunchedEffect(overlayTick, paused, choice, panel) {
+    // Fast forward keeps the bar up too: the button that stops it stays under the thumb.
+    LaunchedEffect(overlayTick, paused, choice, panel, state.speed) {
         overlayVisible = true
-        if (paused || choice != null || panel != null) return@LaunchedEffect
+        if (paused || choice != null || panel != null || state.speed != null) return@LaunchedEffect
         delay(BAR_MS)
         overlayVisible = false
         if (controls) closeControls()
@@ -262,7 +271,6 @@ fun PlayerScreen(onExit: () -> Unit, vm: PlayerViewModel = hiltViewModel()) {
         state.sleepSecondsLeft != null -> Card.SLEEP
         state.breakSecondsLeft != null -> Card.BREAK
         state.nextUp != null -> Card.NEXT
-        state.skipIntroTo != null -> Card.INTRO
         state.thumbsSecondsLeft != null -> Card.THUMBS
         else -> null
     }
@@ -338,7 +346,6 @@ fun PlayerScreen(onExit: () -> Unit, vm: PlayerViewModel = hiltViewModel()) {
     BackHandler(enabled = state.nextUp != null) { vm.dismissNextUp() }
     // Back on the break card: no break this time, play on.
     BackHandler(enabled = state.breakSecondsLeft != null) { vm.endBreak() }
-    BackHandler(enabled = state.skipIntroTo != null) { vm.dismissIntro() }
     BackHandler(enabled = state.thumbsSecondsLeft != null) { vm.dismissThumbs() }
     // The innermost layer first: the bar with its controls, then the track list above them. Back
     // never leaves while the bar shows. A pop-up keeps its own Back.
@@ -362,6 +369,8 @@ fun PlayerScreen(onExit: () -> Unit, vm: PlayerViewModel = hiltViewModel()) {
     BackHandler(enabled = controls || barUp) { hideBar() }
     BackHandler(enabled = choice != null) { closeChoice() }
     BackHandler(enabled = panel != null) { closePanel() }
+    // Fast forward first: one Back and it plays on from here.
+    BackHandler(enabled = state.speed != null) { vm.normalSpeed() }
     LaunchedEffect(state.finished) { if (state.finished) onExit() }
 
     val live = vm.isLive && state.catchup == null
@@ -379,6 +388,7 @@ fun PlayerScreen(onExit: () -> Unit, vm: PlayerViewModel = hiltViewModel()) {
                 // newer Android also calls the BackHandlers on the press, and then there's nothing left to do.
                 if (e.key.nativeKeyCode == KeyEvent.KEYCODE_BACK) {
                     if (e.type == KeyEventType.KeyDown && backFor == null) backFor = when {
+                        state.speed != null -> BackFor.SPEED
                         panel != null -> BackFor.PANEL
                         choice != null -> BackFor.CHOICE
                         backHidesBar -> BackFor.BAR
@@ -388,6 +398,7 @@ fun PlayerScreen(onExit: () -> Unit, vm: PlayerViewModel = hiltViewModel()) {
                     if (e.type == KeyEventType.KeyUp) {
                         backFor = null
                         when (target) {
+                            BackFor.SPEED -> vm.normalSpeed()
                             BackFor.PANEL -> if (panel != null) closePanel()
                             BackFor.CHOICE -> if (choice != null) closeChoice()
                             BackFor.BAR -> if (controls || overlayVisible) hideBar()
@@ -479,7 +490,9 @@ fun PlayerScreen(onExit: () -> Unit, vm: PlayerViewModel = hiltViewModel()) {
                         } else openControls(buttons.play)
                         true
                     }
-                    KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> { openControls(buttons.play); true }
+                    // In the credits Down is already on the next episode: Down, OK.
+                    KeyEvent.KEYCODE_DPAD_DOWN -> { openControls(if (state.nearEnd) buttons.next else buttons.play); true }
+                    KeyEvent.KEYCODE_DPAD_UP -> { openControls(buttons.play); true }
                     // Films and episodes: their details, like the programme info on live.
                     KeyEvent.KEYCODE_INFO -> { if (state.vodInfo != null) { panel = Panel.INFO; openControls(buttons.info) }; true }
                     else -> false
@@ -498,14 +511,23 @@ fun PlayerScreen(onExit: () -> Unit, vm: PlayerViewModel = hiltViewModel()) {
         // The channel list stands on its own: the bar would peek out beside it.
         val barShows = overlayVisible && state.error == null && panel != Panel.CHANNELS
         val lift = with(density) { if (barShows) barHeight.toDp() else 0.dp }
-        Subtitles(vm.player, lift, Modifier.fillMaxSize())
+        val subtitleStyle by vm.subtitleStyle.collectAsStateWithLifecycle()
+        Subtitles(vm.player, subtitleStyle, lift, Modifier.fillMaxSize())
 
         if (state.buffering && state.error == null) {
-            Text(if (state.reconnecting) "Zender weggevallen, opnieuw verbinden…" else "Laden…",style = MaterialTheme.typography.titleLarge, color = TextSecondary, modifier = Modifier.align(Alignment.Center))
+            if (state.reconnecting) {
+                // This can stand still over a bright picture for a while, so it gets a box.
+                Text(
+                    if (vm.isLive) "Zender weggevallen, opnieuw verbinden…" else "Verbinding weggevallen, opnieuw verbinden…",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = TextPrimary,
+                    modifier = Modifier.align(Alignment.Center).popupPanel().padding(horizontal = 24.dp, vertical = 16.dp),
+                )
+            } else Text("Laden…", style = MaterialTheme.typography.titleLarge, color = TextSecondary, modifier = Modifier.align(Alignment.Center))
         }
 
         state.error?.let { error ->
-            Column(Modifier.align(Alignment.Center).width(640.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(20.dp)) {
+            Column(Modifier.align(Alignment.Center).popupPanel().padding(32.dp).width(640.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(20.dp)) {
                 Text(state.title, style = MaterialTheme.typography.headlineMedium)
                 Text(error, style = MaterialTheme.typography.bodyLarge, color = TextSecondary)
                 val retry = remember { FocusRequester() }
@@ -522,7 +544,7 @@ fun PlayerScreen(onExit: () -> Unit, vm: PlayerViewModel = hiltViewModel()) {
             visible = barShows,
             enter = fadeIn(),
             exit = fadeOut(tween(BAR_FADE_OUT_MS)),
-            modifier = Modifier.align(Alignment.BottomCenter).onSizeChanged { barHeight = it.height },
+            modifier = Modifier.fillMaxSize(),
         ) {
             // Fading out, the bar keeps its row of buttons: dropping it at once made the bar collapse
             // before the fade could be seen.
@@ -532,6 +554,7 @@ fun PlayerScreen(onExit: () -> Unit, vm: PlayerViewModel = hiltViewModel()) {
             PlayerBar(
                 state = state,
                 live = live,
+                onBottomHeight = { barHeight = it },
                 catchup = state.catchup,
                 position = position,
                 duration = duration,
@@ -542,6 +565,8 @@ fun PlayerScreen(onExit: () -> Unit, vm: PlayerViewModel = hiltViewModel()) {
                 onScrub = { scrub = it },
                 buttons = buttons,
                 onChoice = { c ->
+                    // One thing open under the top row at a time.
+                    panel = null
                     choice = c
                     focusTarget = buttons.firstChoice
                 },
@@ -559,10 +584,14 @@ fun PlayerScreen(onExit: () -> Unit, vm: PlayerViewModel = hiltViewModel()) {
                     restart = { if (live) vm.watchFromStart() else { vm.seekBy(-vm.player.currentPosition); position = 0 } },
                     toLive = { if (state.catchup != null) vm.backToLive() else vm.goLive() },
                     seekTo = { to -> vm.seekBy(to - vm.player.currentPosition); position = to },
+                    speed = vm::cycleSpeed,
+                    next = vm::playNextNow,
                     audio = { i -> vm.selectAudio(i); choice = null; focusTarget = buttons.audio },
                     subtitle = { i -> vm.selectSubtitle(i); choice = null; focusTarget = buttons.subtitles },
                     // The list stays open on the version now playing, so "Voortaan deze versie" is right there.
                     version = { i -> state.versions.getOrNull(i)?.let { vm.playVersion(it.streamId) }; focusTarget = buttons.firstChoice },
+                    // The list stays open, so the change shows on the line being said.
+                    subtitleLook = listOf("Grootte: ${subtitleStyle.size.label}" to vm::nextSubtitleSize, "Lettertype: ${subtitleStyle.font.label}" to vm::nextSubtitleFont),
                     keepVersion = { vm.keepVersion(); choice = null; focusTarget = buttons.versions },
                 ),
             )
@@ -580,6 +609,21 @@ fun PlayerScreen(onExit: () -> Unit, vm: PlayerViewModel = hiltViewModel()) {
             )
         }
 
+        // The credits probably run: say once, without taking the keys, that the next episode is a press away.
+        var hint by remember { mutableStateOf(false) }
+        LaunchedEffect(state.nearEnd) {
+            hint = state.nearEnd
+            delay(HINT_MS)
+            hint = false
+        }
+        if (hint && card == null && !barShows && state.error == null) Row(
+            Modifier.align(Alignment.BottomEnd).padding(SafeArea).background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(20.dp)).padding(start = 8.dp, end = 16.dp, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "Omlaag", tint = TextPrimary, modifier = Modifier.size(24.dp))
+            Text("Volgende aflevering", style = MaterialTheme.typography.bodyLarge)
+        }
+
         // One card at a time, in the corner every card uses, above the bar when that shows. The key
         // that was down when it came (a seek, a pause) must not also press its button.
         val corner = Modifier.align(Alignment.BottomEnd)
@@ -595,23 +639,29 @@ fun PlayerScreen(onExit: () -> Unit, vm: PlayerViewModel = hiltViewModel()) {
             Card.SLEEP -> SleepCard(state.sleepSecondsLeft ?: 0, cardFocus, vm::userActive, corner)
             Card.BREAK -> BreakCard(state.breakSecondsLeft ?: 0, cardFocus, vm::endBreak, corner)
             Card.NEXT -> state.nextUp?.let { NextEpisodeCard(it, cardFocus, vm::playNextNow, vm::dismissNextUp, corner) }
-            Card.INTRO -> state.skipIntroTo?.let { IntroCard(it, cardFocus, vm::skipIntro, vm::dismissIntro, corner) }
             Card.THUMBS -> state.thumbsSecondsLeft?.let { ThumbsCard(cardFocus, vm::rateFilm, middle) }
             null -> Unit
         }
     }
 }
 
-private enum class Card { SLEEP, BREAK, NEXT, INTRO, THUMBS }
+private enum class Card { SLEEP, BREAK, NEXT, THUMBS }
 
 private enum class Panel { INFO, CHANNELS }
 
 /** Focus can move inside this group but not out of it: a row of choices has edges, not exits. */
 private fun Modifier.stayIn() = focusProperties { onExit = { cancelFocusChange() } }.focusGroup()
 
-/** Like [stayIn], but only the row's ends stop: Up still reaches the progress line above it. */
-private fun Modifier.stopsSideways() = focusProperties {
-    onExit = { if (requestedFocusDirection == FocusDirection.Left || requestedFocusDirection == FocusDirection.Right) cancelFocusChange() }
+/** Like [stayIn], but only the row's ends stop; Up and Down go to [up] and [down], not to whatever is nearest. */
+private fun Modifier.controlRow(up: FocusRequester? = null, down: FocusRequester? = null) = focusProperties {
+    onExit = {
+        when (requestedFocusDirection) {
+            FocusDirection.Left, FocusDirection.Right -> cancelFocusChange()
+            FocusDirection.Up -> if (up != null) up.requestFocus() else cancelFocusChange()
+            FocusDirection.Down -> if (down != null) down.requestFocus() else cancelFocusChange()
+            else -> Unit
+        }
+    }
 }.focusGroup()
 
 /** Focus handles of the bar's buttons, so a key can land on the right one. */
@@ -619,6 +669,8 @@ private class ControlFocus {
     val play = FocusRequester()
     val back = FocusRequester()
     val forward = FocusRequester()
+    /** The next episode. */
+    val next = FocusRequester()
     /** The progress line, where Left/Right in a film land. */
     val scrub = FocusRequester()
     val audio = FocusRequester()
@@ -639,6 +691,9 @@ private class BarActions(
     val play: () -> Unit,
     val forward: () -> Unit,
     val restart: () -> Unit,
+    /** Fast forward with the picture on, a step faster each press. */
+    val speed: () -> Unit,
+    val next: () -> Unit,
     val toLive: () -> Unit,
     /** To a position picked on the progress line. */
     val seekTo: (Long) -> Unit,
@@ -647,18 +702,22 @@ private class BarActions(
     /** Live: play another version of the channel, by its index in [PlayerUiState.versions]. */
     val version: (Int) -> Unit,
     val keepVersion: () -> Unit,
+    /** Under the subtitles: how they look, each with the step to the next. */
+    val subtitleLook: List<Pair<String, () -> Unit>>,
 )
 
 /**
- * The one control surface, slim over a fade: what's on, start and end over a thin progress line, and
- * one row of round controls whose places never change: vanaf begin (or terug naar live) at the far
- * left, −10 / play-pause / +10 in the middle, info, audio and subtitles, and the channel's logo at the
- * far right. What can't be used now dims and is skipped by focus. A track list opens above its own button.
+ * The control surface, along the edges of the picture over two fades. At the top what's on, with info,
+ * other versions, sound and subtitles at the right; their lists open right under them. At the bottom the
+ * progress line between its times, under it the playing controls at the left and where to go next at the
+ * right (the next episode, or the channel list). Places never change: what can't be used now dims and is
+ * skipped by focus.
  */
 @Composable
 private fun PlayerBar(
     state: PlayerUiState,
     live: Boolean,
+    onBottomHeight: (Int) -> Unit,
     catchup: EpgEntry?,
     position: Long,
     duration: Long,
@@ -673,187 +732,173 @@ private fun PlayerBar(
     onPanel: (Panel) -> Unit,
     actions: BarActions,
 ) {
-    // Where the open list's button sits, to put the list right above it.
+    // Where the open list's button sits, to put the list right under it.
     var audioX by remember { mutableFloatStateOf(0f) }
     var subtitlesX by remember { mutableFloatStateOf(0f) }
     var versionsX by remember { mutableFloatStateOf(0f) }
     var barX by remember { mutableFloatStateOf(0f) }
     var barWidth by remember { mutableIntStateOf(0) }
     val shown = scrub ?: position
-    Column(
-        Modifier
-            .fillMaxWidth()
-            // No panel: a fade over the bottom of the picture, so the bar is text and a line on the image.
-            .background(BottomFade)
-            .padding(start = SafeArea, end = SafeArea, top = SafeArea, bottom = 28.dp)
-            .onGloballyPositioned { barX = it.positionInRoot().x; barWidth = it.size.width },
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        // The programme info grows the bar upward, on the same fade, instead of a box over the picture.
-        if (panel == Panel.INFO) ProgrammeInfo(state, Modifier.padding(bottom = 12.dp))
-        // One title: the programme when the guide knows it (the logo button already names the channel).
-        val programme = catchup ?: state.now?.takeIf { live }
-        Row(verticalAlignment = Alignment.Bottom) {
-            if (catchup != null || live) state.channelNumber?.let { Text("$it  ", style = MaterialTheme.typography.displaySmall, color = Live) }
-            Text(programme?.title ?: state.title, style = MaterialTheme.typography.displaySmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-        }
-        // Start and end over the ends of the line: guide times, or position and length.
-        val (from, to) = when {
-            programme != null -> (if (catchup != null) "Vanaf begin · " else "") + clock.format(Instant.ofEpochSecond(programme.start)) to clock.format(Instant.ofEpochSecond(programme.stop))
-            !live && duration > 0 -> formatTime(shown) to formatTime(duration)
-            else -> null to null
-        }.let { (f, t) ->
-            // Live: how far behind the provider this channel plays (Instellingen → Kijken → Live-vertraging),
-            // in the middle of the time row, also on a channel without a guide.
-            val delay = state.liveDelay?.takeIf { live && catchup == null }?.let { "Live-vertraging $it" }
-            if (delay == null) f to t else (f?.let { "$it   ·   $delay" } ?: delay) to t
-        }
-        if (from != null) Row {
-            Text(from, style = MaterialTheme.typography.bodyLarge, color = TextSecondary, modifier = Modifier.weight(1f))
-            to?.let { Text(it, style = MaterialTheme.typography.bodyLarge, color = TextSecondary) }
-        }
-        val fraction = when {
-            live -> state.now?.let { (System.currentTimeMillis() / 1000 - it.start).toFloat() / (it.stop - it.start).coerceAtLeast(1) }
-            duration > 0 -> shown.toFloat() / duration
-            else -> null
-        }
-        // A film or a programme from the start can be scrubbed: Up from the buttons lands on the line.
-        if (!live && duration > 0) ScrubLine(
-            fraction = fraction ?: 0f,
-            enabled = controls,
-            onStep = { forward, held ->
-                val step = when { held < 8 -> 10_000L; held < 24 -> 30_000L; else -> 120_000L }
-                onScrub(((scrub ?: position) + if (forward) step else -step).coerceIn(0, duration))
-            },
-            // OK on the line: go there and play, also when it was paused (no detour to the play button).
-            onPick = { scrub?.let(actions.seekTo); onScrub(null); actions.play() },
-            modifier = Modifier.focusRequester(buttons.scrub),
-        ) else fraction?.let { ProgressBar(it, thickness = 3.dp) }
-
-        // The open track list, above its button.
-        if (choice == Choice.VERSIONS) TrackList(
-            options = state.versions.mapIndexed { i, v -> TrackOption(listOfNotNull(v.label, v.note).joinToString(" · "), 0, i) },
-            selected = state.versionPlaying,
-            offLabel = null,
-            emptyLabel = "Geen andere versies",
-            anchorPx = versionsX - barX,
-            barWidthPx = barWidth,
-            first = buttons.firstChoice,
-            onPick = { i -> i?.let(actions.version) },
-            width = 520.dp,
-            // Room for a channel's usual handful of versions and the footer under them, without scrolling.
-            maxHeight = 420.dp,
-            footer = if (state.versionKept) null else "Voortaan deze versie" to actions.keepVersion,
-        ) else choice?.let { c ->
-            val anchor = (if (c == Choice.AUDIO) audioX else subtitlesX) - barX
-            TrackList(
-                options = if (c == Choice.AUDIO) state.audio else state.subtitles,
-                selected = if (c == Choice.AUDIO) state.audioSelected else state.subtitleSelected,
-                // Subtitles start with "Uit"; audio has nothing to switch off.
-                offLabel = if (c == Choice.SUBTITLES) "Uit" else null,
-                emptyLabel = if (c == Choice.AUDIO) "Standaard" else "Geen ondertitels",
-                anchorPx = anchor,
+    val programme = catchup ?: state.now?.takeIf { live }
+    // A film or a programme from the start can be scrubbed.
+    val scrubs = !live && duration > 0
+    Box(Modifier.fillMaxSize()) {
+        Column(
+            Modifier.align(Alignment.TopStart).fillMaxWidth()
+                .background(TopFade)
+                .padding(start = SafeArea, end = SafeArea, top = EdgePadding, bottom = SafeArea)
+                .onGloballyPositioned { barX = it.positionInRoot().x; barWidth = it.size.width },
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+                Column(Modifier.weight(1f)) {
+                    Text(programme?.title ?: state.series ?: state.title, style = MaterialTheme.typography.headlineMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Row {
+                        if (live || catchup != null) state.channelNumber?.let { Text("$it  ", style = MaterialTheme.typography.bodyLarge, color = Live) }
+                        val line = if (live || catchup != null) listOfNotNull(
+                            state.title.takeIf { programme != null },
+                            if (catchup != null) "Vanaf begin" else null,
+                            // How far behind the provider this channel plays (Instellingen → Kijken → Live-vertraging).
+                            state.liveDelay?.takeIf { catchup == null }?.let { "Live-vertraging $it" },
+                        ).joinToString("  ·  ") else state.vodInfo?.heading.orEmpty()
+                        if (line.isNotEmpty()) Text(line, style = MaterialTheme.typography.bodyLarge, color = TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                if (controls) Row(
+                    Modifier.controlRow(down = if (scrubs) buttons.scrub else buttons.play).ignoreHeldKey(),
+                    horizontalArrangement = Arrangement.spacedBy(GroupGap), verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    ControlButton(
+                        Icons.Filled.Info, "Programma-info", { onPanel(Panel.INFO) },
+                        Modifier.focusRequester(buttons.info), active = panel == Panel.INFO, available = live || state.vodInfo != null,
+                    )
+                    // The same channel from another category or in another quality, for when this one hiccups.
+                    if (live) ControlButton(
+                        Icons.Filled.SwapHoriz, "Andere versie", { onChoice(Choice.VERSIONS) },
+                        Modifier.focusRequester(buttons.versions).onGloballyPositioned { versionsX = it.positionInRoot().x + it.size.width / 2f },
+                        active = choice == Choice.VERSIONS || !state.versionKept, available = state.versions.size > 1,
+                    )
+                    ControlButton(
+                        Icons.Filled.Audiotrack, "Geluid", { onChoice(Choice.AUDIO) },
+                        Modifier.focusRequester(buttons.audio).onGloballyPositioned { audioX = it.positionInRoot().x + it.size.width / 2f },
+                        active = choice == Choice.AUDIO,
+                    )
+                    ControlButton(
+                        Icons.Filled.Subtitles, "Ondertitels", { onChoice(Choice.SUBTITLES) },
+                        Modifier.focusRequester(buttons.subtitles).onGloballyPositioned { subtitlesX = it.positionInRoot().x + it.size.width / 2f },
+                        active = choice == Choice.SUBTITLES || state.subtitleSelected != null,
+                    )
+                }
+            }
+            // On the same fade, which grows with it, instead of a box over the picture.
+            if (panel == Panel.INFO) ProgrammeInfo(state, Modifier)
+            if (choice == Choice.VERSIONS) TrackList(
+                options = state.versions.mapIndexed { i, v -> TrackOption(listOfNotNull(v.label, v.note).joinToString(" · "), 0, i) },
+                selected = state.versionPlaying,
+                offLabel = null,
+                emptyLabel = "Geen andere versies",
+                anchorPx = versionsX - barX,
                 barWidthPx = barWidth,
                 first = buttons.firstChoice,
-                onPick = { i -> if (c == Choice.AUDIO) i?.let(actions.audio) else actions.subtitle(i) },
-            )
+                onPick = { i -> i?.let(actions.version) },
+                width = 520.dp,
+                // Room for a channel's usual handful of versions and the row under them, without scrolling.
+                maxHeight = 340.dp,
+                extra = if (state.versionKept) emptyList() else listOf("Voortaan deze versie" to actions.keepVersion),
+            ) else choice?.let { c ->
+                TrackList(
+                    options = if (c == Choice.AUDIO) state.audio else state.subtitles,
+                    selected = if (c == Choice.AUDIO) state.audioSelected else state.subtitleSelected,
+                    // Subtitles start with "Uit"; audio has nothing to switch off.
+                    offLabel = if (c == Choice.SUBTITLES) "Uit" else null,
+                    emptyLabel = if (c == Choice.AUDIO) "Standaard" else "Geen ondertitels",
+                    anchorPx = (if (c == Choice.AUDIO) audioX else subtitlesX) - barX,
+                    barWidthPx = barWidth,
+                    first = buttons.firstChoice,
+                    onPick = { i -> if (c == Choice.AUDIO) i?.let(actions.audio) else actions.subtitle(i) },
+                    extra = if (c == Choice.SUBTITLES && state.subtitles.isNotEmpty()) actions.subtitleLook else emptyList(),
+                    languages = true,
+                )
+            }
         }
 
-        // Without the controls the arrows steer the picture, so no buttons show. The icons speak for
-        // themselves; only the long OK can't be seen, so live says it, buttons or not.
-        if (controls) BarRow(
-            Modifier.fillMaxWidth().stopsSideways().ignoreHeldKey(),
-            left = {
-            // The far left: back to live when behind it, else from the start (a film always can).
-            Box {
-                if (state.replaying || catchup != null) ControlButton(Icons.Filled.LiveTv, "Terug naar live", actions.toLive)
-                else ControlButton(Icons.Filled.RestartAlt, "Vanaf begin", actions.restart, available = !live || state.canRestart)
+        Column(
+            Modifier.align(Alignment.BottomStart).fillMaxWidth()
+                .onSizeChanged { onBottomHeight(it.height) }
+                .background(BottomFade)
+                .padding(start = SafeArea, end = SafeArea, top = SafeArea, bottom = EdgePadding),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            state.replayHint?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = Live) }
+            state.subtitleNote?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+            // Start and end at the ends of the line: guide times, or position and length.
+            val times = when {
+                programme != null -> clock.format(Instant.ofEpochSecond(programme.start)) to clock.format(Instant.ofEpochSecond(programme.stop))
+                scrubs -> formatTime(shown) to formatTime(duration)
+                else -> null
             }
-            },
-            middle = {
-            // The middle: back, play/pause, forward, with play/pause bigger and in the centre of the screen.
-            Row(horizontalArrangement = Arrangement.spacedBy(GroupGap), verticalAlignment = Alignment.CenterVertically) {
+            val fraction = when {
+                live -> state.now?.let { (System.currentTimeMillis() / 1000 - it.start).toFloat() / (it.stop - it.start).coerceAtLeast(1) }
+                duration > 0 -> shown.toFloat() / duration
+                else -> null
+            }
+            if (fraction != null) Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                times?.let { Text(it.first, style = MaterialTheme.typography.bodyLarge) }
+                Box(Modifier.weight(1f)) {
+                    if (scrubs) ScrubLine(
+                        fraction = fraction,
+                        enabled = controls,
+                        onStep = { forward, held ->
+                            val step = when { held < 8 -> 10_000L; held < 24 -> 30_000L; else -> 120_000L }
+                            onScrub(((scrub ?: position) + if (forward) step else -step).coerceIn(0, duration))
+                        },
+                        // OK on the line: go there and play, also when it was paused (no detour to the play button).
+                        onPick = { scrub?.let(actions.seekTo); onScrub(null); actions.play() },
+                        modifier = Modifier.focusRequester(buttons.scrub).focusProperties { up = buttons.subtitles; down = buttons.play },
+                    ) else ProgressBar(fraction, thickness = 3.dp)
+                }
+                times?.let { Text(it.second, style = MaterialTheme.typography.bodyLarge, color = TextSecondary) }
+            }
+
+            // Without the controls the arrows steer the picture, so no buttons show.
+            if (controls) Row(
+                Modifier.fillMaxWidth().controlRow(up = if (scrubs) buttons.scrub else buttons.subtitles).ignoreHeldKey(),
+                horizontalArrangement = Arrangement.spacedBy(GroupGap), verticalAlignment = Alignment.CenterVertically,
+            ) {
                 ControlButton(Icons.Filled.Replay10, "10 seconden terug", actions.back, Modifier.focusRequester(buttons.back))
                 ControlButton(
-                    if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, if (playing) "Pauze" else "Afspelen", actions.playPause,
+                    if (playing && state.speed == null) Icons.Filled.Pause else Icons.Filled.PlayArrow, if (playing) "Pauze" else "Afspelen", actions.playPause,
                     Modifier.focusRequester(buttons.play).size(PlaySize),
                 )
                 // Live, forward only exists behind live.
                 ControlButton(Icons.Filled.Forward10, "10 seconden vooruit", actions.forward, Modifier.focusRequester(buttons.forward), available = !live || state.replaying)
-            }
-            },
-            right = {
-            // The right: what's on, how it sounds, the text, and the channel's logo at the far end.
-            Row(horizontalArrangement = Arrangement.spacedBy(GroupGap), verticalAlignment = Alignment.CenterVertically) {
-                ControlButton(
-                    Icons.Filled.Info, "Programma-info", { onPanel(Panel.INFO) },
-                    Modifier.focusRequester(buttons.info), active = panel == Panel.INFO, available = live || state.vodInfo != null,
-                )
-                // The same channel from another category or in another quality, for when this one hiccups.
-                if (live) ControlButton(
-                    Icons.Filled.SwapHoriz, "Andere versie", { onChoice(Choice.VERSIONS) },
-                    Modifier.focusRequester(buttons.versions).onGloballyPositioned { versionsX = it.positionInRoot().x + it.size.width / 2f },
-                    active = choice == Choice.VERSIONS || !state.versionKept, available = state.versions.size > 1,
-                )
-                ControlButton(
-                    Icons.Filled.Audiotrack, "Geluid", { onChoice(Choice.AUDIO) },
-                    Modifier.focusRequester(buttons.audio).onGloballyPositioned { audioX = it.positionInRoot().x + it.size.width / 2f },
-                    active = choice == Choice.AUDIO,
-                )
-                ControlButton(
-                    Icons.Filled.Subtitles, "Ondertitels", { onChoice(Choice.SUBTITLES) },
-                    Modifier.focusRequester(buttons.subtitles).onGloballyPositioned { subtitlesX = it.positionInRoot().x + it.size.width / 2f },
-                    active = choice == Choice.SUBTITLES || state.subtitleSelected != null,
-                )
-                Spacer(Modifier.width(GroupsGap - GroupGap * 2))
-                // The channel's logo opens the channel list, like NLZiet's. A film has no channel: its place stays empty.
+                if (!live) ControlButton(Icons.Filled.FastForward, "Versneld vooruit", actions.speed, active = state.speed != null)
+                // Back to live when behind it, else from the start (a film always can).
+                if (state.replaying || catchup != null) ControlButton(Icons.Filled.LiveTv, "Terug naar live", actions.toLive)
+                else ControlButton(Icons.Filled.RestartAlt, "Vanaf begin", actions.restart, available = !live || state.canRestart)
+                state.speed?.let { Text("$it× · Terug: gewoon verder", style = MaterialTheme.typography.bodyLarge, color = Live) }
+                Spacer(Modifier.weight(1f))
+                // The channel's logo opens the channel list, like NLZiet's.
                 if (live) ChannelButton(state.logoUrl, state.title, { onPanel(Panel.CHANNELS) }, Modifier.focusRequester(buttons.channels))
-                else Spacer(Modifier.width(ChoiceSize * 16 / 9))
+                else if (state.nextCode != null) SecondaryButton("Volgende aflevering", actions.next, Modifier.focusRequester(buttons.next))
             }
-            },
-        )
-        if (live) Hints(Hint(text = "Lang OK  Zenderlijst"))
-        state.replayHint?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = Live) }
-        state.subtitleNote?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
-    }
-}
-
-/**
- * The bar's three groups: [left] at the start, [right] at the end, [middle] in the centre of the
- * screen. When the right group is too wide for that (live, with versions and the logo), the middle
- * moves left so there's always [GroupsGap] between the groups; they never overlap.
- */
-@Composable
-private fun BarRow(modifier: Modifier, left: @Composable () -> Unit, middle: @Composable () -> Unit, right: @Composable () -> Unit) {
-    androidx.compose.ui.layout.Layout(contents = listOf(left, middle, right), modifier = modifier) { (l, m, r), constraints ->
-        val loose = constraints.copy(minWidth = 0, minHeight = 0)
-        val lp = l.map { it.measure(loose) }
-        val mp = m.map { it.measure(loose) }
-        val rp = r.map { it.measure(loose) }
-        val lw = lp.maxOfOrNull { it.width } ?: 0
-        val mw = mp.maxOfOrNull { it.width } ?: 0
-        val rw = rp.maxOfOrNull { it.width } ?: 0
-        val width = constraints.maxWidth
-        val height = (lp + mp + rp).maxOfOrNull { it.height } ?: 0
-        val gap = GroupsGap.roundToPx()
-        val mx = ((width - mw) / 2).coerceAtMost(width - rw - gap - mw).coerceAtLeast(lw + gap)
-        layout(width, height) {
-            lp.forEach { it.place(0, (height - it.height) / 2) }
-            mp.forEach { it.place(mx, (height - it.height) / 2) }
-            rp.forEach { it.place(width - rw, (height - it.height) / 2) }
+            // Only the long OK can't be seen, so live says it.
+            else if (live) Hints(Hint(text = "Lang OK  Zenderlijst"))
         }
     }
 }
 
-/** What a Back press closes: the open panel, the open list, or the bar. */
-private enum class BackFor { PANEL, CHOICE, BAR }
+/** From the screen's top and bottom edge to the first line there. */
+private val EdgePadding = 28.dp
 
-/** Space between buttons of one group, and between the groups, so the row reads as its groups. */
+/** What a Back press ends: fast forward, the open panel, the open list, or the bar. */
+private enum class BackFor { SPEED, PANEL, CHOICE, BAR }
+
+/** Space between the round buttons. */
 private val GroupGap = 12.dp
-private val GroupsGap = 48.dp
 
 /** Play/pause, bigger than the rest: where the eye and the focus start. */
-private val PlaySize = 64.dp
+private val PlaySize = 52.dp
 
 /**
  * The progress line, focusable in the controls: Left/Right move a picked position (bigger steps the
@@ -900,11 +945,11 @@ private fun ControlButton(
 ) = IconButton(
     icon, label, onClick,
     modifier.focusProperties { canFocus = available }.alpha(if (available) 1f else 0.35f),
-    tint = if (active) ({ BrandText }) else null, large = true,
+    tint = if (active) ({ BrandText }) else null,
 )
 
 /**
- * Audio or subtitle tracks, in the bar right above the button that opened it: the pop-up surface
+ * Audio or subtitle tracks, right under the button that opened it: the pop-up surface
  * with rows that focus like Instellingen, a check at the current one. OK picks and closes it; Back closes it.
  */
 @Composable
@@ -919,19 +964,24 @@ private fun TrackList(
     onPick: (Int?) -> Unit,
     width: Dp = 320.dp,
     maxHeight: Dp = 280.dp,
-    /** One more row under the options, with its own action. */
-    footer: Pair<String, () -> Unit>? = null,
+    /** More rows, each with its own action: under the options, or above them for [languages]. */
+    extra: List<Pair<String, () -> Unit>> = emptyList(),
+    /** A list of languages can be long: Dutch and English come first, so they and [extra] stay close. */
+    languages: Boolean = false,
 ) {
     val density = LocalDensity.current
     val widthPx = with(density) { width.toPx() }
     // Centred on the button, kept inside the bar.
     val x = (anchorPx - widthPx / 2).coerceIn(0f, (barWidthPx - widthPx).coerceAtLeast(0f))
     // (label, index, online): index null is "off"; an empty list still gets one row, so focus has a place.
-    val rows = buildList {
+    val extras = extra.mapIndexed { i, e -> Triple(e.first, EXTRA - i, false) }
+    val rows = buildList<Triple<String, Int?, Boolean>> {
+        if (languages) addAll(extras)
         offLabel?.let { add(Triple(it, null, false)) }
-        options.forEachIndexed { i, o -> add(Triple(o.label, i, o.online)) }
-        if (isEmpty()) add(Triple(emptyLabel, null, false))
-        footer?.let { add(Triple(it.first, FOOTER, false)) }
+        val order = if (languages) languageOrder(options.map { it.label }) else options.indices.toList()
+        order.forEach { i -> add(Triple(options[i].label, i, options[i].online)) }
+        if (offLabel == null && options.isEmpty()) add(Triple(emptyLabel, null, false))
+        if (!languages) addAll(extras)
     }
     val current = rows.indexOfFirst { it.second == selected }.coerceAtLeast(0)
     Column(
@@ -940,8 +990,7 @@ private fun TrackList(
             .width(width)
             .heightIn(max = maxHeight)
             // The pop-up surface, outlined so it stands apart from the bar it opens in.
-            .background(PopupSurface, RoundedCornerShape(16.dp))
-            .border(1.dp, FocusFill, RoundedCornerShape(16.dp))
+            .popupPanel(PopupSurface)
             .padding(8.dp)
             .verticalScroll(rememberScrollState())
             .stayIn(),
@@ -949,7 +998,7 @@ private fun TrackList(
     ) {
         rows.forEachIndexed { i, (label, index, online) ->
             Surface(
-                onClick = { if (index == FOOTER) footer?.second?.invoke() else onPick(index) },
+                onClick = { if (index != null && index <= EXTRA) extra[EXTRA - index].second() else onPick(index) },
                 modifier = Modifier.fillMaxWidth().then(if (i == current) Modifier.focusRequester(first) else Modifier),
                 shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
                 scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
@@ -973,8 +1022,17 @@ private fun TrackList(
     }
 }
 
-/** [TrackList]'s row index for its footer. */
-private const val FOOTER = -2
+/** Positions of [labels] with Dutch first, then English, the rest as the stream has them. */
+internal fun languageOrder(labels: List<String>): List<Int> = labels.indices.sortedBy {
+    when {
+        labels[it].startsWith("Nederlands") -> 0
+        labels[it].startsWith("Engels") -> 1
+        else -> 2
+    }
+}
+
+/** [TrackList]'s row index for its first extra row; the next ones count down. */
+private const val EXTRA = -2
 
 /** A key hint that isn't a control: icons, sometimes a word (a channel name). */
 private class Hint(vararg val icons: ImageVector, val text: String? = null)
@@ -1025,9 +1083,22 @@ private fun BreakCard(secondsLeft: Int, main: FocusRequester, onEnd: () -> Unit,
  */
 @OptIn(UnstableApi::class)
 @Composable
-private fun Subtitles(player: Player, lift: androidx.compose.ui.unit.Dp, modifier: Modifier) {
+private fun Subtitles(player: Player, style: SubtitleStyle, lift: androidx.compose.ui.unit.Dp, modifier: Modifier) {
     val context = LocalContext.current
-    val view = remember { SubtitleView(context).apply { setUserDefaultStyle(); setUserDefaultTextSize() } }
+    val view = remember { SubtitleView(context).apply {
+            // A file can bring its own text sizes, making one film's lines bigger than the next one's.
+            setApplyEmbeddedFontSizes(false)
+        }
+    }
+    LaunchedEffect(style) {
+        // The tv's own caption settings give the text colour and size. Never a box behind the text:
+        // a black outline keeps it readable on a light picture.
+        val tv = context.getSystemService(CaptioningManager::class.java)?.takeIf { it.isEnabled }
+        val base = tv?.let { CaptionStyleCompat.createFromCaptionStyle(it.userStyle) } ?: CaptionStyleCompat.DEFAULT
+        val font = style.font.family?.let { Typeface.create(it, if (style.font.bold) Typeface.BOLD else Typeface.NORMAL) } ?: base.typeface
+        view.setStyle(CaptionStyleCompat(base.foregroundColor, android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT, CaptionStyleCompat.EDGE_TYPE_OUTLINE, android.graphics.Color.BLACK, font))
+        view.setFractionalTextSize(SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * (tv?.fontScale ?: 1f) * style.size.factor)
+    }
     DisposableEffect(player) {
         val listener = object : Player.Listener {
             override fun onCues(cueGroup: CueGroup) = view.setCues(cueGroup.cues)
@@ -1048,7 +1119,7 @@ private fun ChannelButton(
 ) {
     Surface(
         onClick = onClick,
-        modifier = modifier.height(ChoiceSize).width(ChoiceSize * 16 / 9),
+        modifier = modifier.height(40.dp).width(40.dp * 16 / 9),
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
         scale = ClickableSurfaceDefaults.scale(focusedScale = Focus.SCALE),
         colors = ClickableSurfaceDefaults.colors(
@@ -1149,7 +1220,7 @@ private fun ChannelList(
         state = listState,
         // A box of ten rows in the middle of the picture, see-through enough to keep watching behind it.
         modifier = modifier.width(600.dp).height(ChannelRow * CHANNEL_ROWS + ChannelRowGap * (CHANNEL_ROWS - 1) + 16.dp)
-            .background(SurfaceColor.copy(alpha = 0.8f), RoundedCornerShape(16.dp))
+            .popupPanel()
             .padding(horizontal = 8.dp).stayIn(),
         verticalArrangement = Arrangement.spacedBy(ChannelRowGap),
         contentPadding = PaddingValues(vertical = 8.dp),
@@ -1167,19 +1238,6 @@ private fun ChannelList(
                 container = Color.Transparent,
             )
         }
-    }
-}
-
-/** Early in an episode of a series whose intro BUIS learned: one OK jumps past it. */
-@Composable
-private fun IntroCard(to: Long, main: FocusRequester, onSkip: () -> Unit, onWatch: () -> Unit, modifier: Modifier) {
-    CornerCard(
-        label = "Intro en terugblik · tot ${formatTime(to)}",
-        title = "Intro overslaan",
-        modifier = modifier,
-    ) {
-        PrimaryButton("Overslaan", onSkip, Modifier.focusRequester(main), large = true)
-        IconButton(Icons.Filled.PlayArrow, "Kijken", onWatch, large = true)
     }
 }
 

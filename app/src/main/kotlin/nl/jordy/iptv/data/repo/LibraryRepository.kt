@@ -58,6 +58,8 @@ class LibraryRepository @Inject constructor(
         val c = credentials.current() ?: return null
         val info = runCatching { XtreamParser.seriesInfo(seriesId, client.get(c, "get_series_info", "series_id" to "$seriesId")) }
             .getOrNull() ?: return null
+        // An empty answer is a hiccup of the provider: the episodes known stay.
+        if (info.episodes.isEmpty()) return info
         db.withTransaction {
             db.episodes().deleteForSeries(seriesId)
             db.episodes().upsert(info.episodes.map {

@@ -1,6 +1,6 @@
 package nl.jordy.iptv.ui.reminders
 
-import androidx.compose.foundation.background
+import nl.jordy.iptv.ui.components.popupPanel
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -30,7 +30,6 @@ import nl.jordy.iptv.ui.components.Focus
 import nl.jordy.iptv.ui.components.PrimaryButton
 import nl.jordy.iptv.ui.components.TvTextField
 import nl.jordy.iptv.ui.home.whenLabel
-import nl.jordy.iptv.ui.theme.SurfaceColor
 import nl.jordy.iptv.ui.theme.TextSecondary
 
 /**
@@ -48,7 +47,7 @@ internal fun FollowDialog(
     var draft by remember { mutableStateOf("") }
     Dialog(onDismissRequest = onDismiss) {
         Column(
-            Modifier.background(SurfaceColor, RoundedCornerShape(16.dp)).padding(32.dp).width(520.dp).heightIn(max = 560.dp),
+            Modifier.popupPanel().padding(32.dp).width(520.dp).heightIn(max = 560.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text("Volgen", style = MaterialTheme.typography.headlineMedium)

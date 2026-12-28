@@ -11,6 +11,8 @@ object Autoplay {
     const val CARD_BEFORE_END_MS = 20_000L
     const val COUNTDOWN_SECS = 10
     const val UNATTENDED_LIMIT = 3
+    /** From here the next episode is one press away; the countdown itself still waits for the last seconds. */
+    const val CREDITS_FRACTION = 0.90
 
     /** The episode after [currentId], rolling over into the next season; null after the very last one. */
     fun next(episodes: List<EpisodeEntity>, currentId: Int): EpisodeEntity? {
@@ -25,6 +27,8 @@ object Autoplay {
      */
     fun cardDue(positionMs: Long, durationMs: Long, ended: Boolean): Boolean =
         ended || (durationMs > 2 * CARD_BEFORE_END_MS && durationMs - positionMs <= CARD_BEFORE_END_MS)
+
+    fun nearEnd(positionMs: Long, durationMs: Long): Boolean = durationMs > 0 && positionMs >= durationMs * CREDITS_FRACTION
 
     /** [finishedUnattended] counts this episode too: the third one in a row without a key asks first. */
     fun asksFirst(finishedUnattended: Int): Boolean = finishedUnattended >= UNATTENDED_LIMIT

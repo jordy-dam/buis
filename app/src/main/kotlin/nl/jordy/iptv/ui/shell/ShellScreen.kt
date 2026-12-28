@@ -1,5 +1,6 @@
 package nl.jordy.iptv.ui.shell
 
+import nl.jordy.iptv.ui.components.popupPanel
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -97,10 +98,10 @@ enum class Tab(val label: String, val icon: ImageVector) {
     // First, like Google TV: the fastest way into 100k items is one step from the top.
     SEARCH("Zoeken", Icons.Filled.Search),
     HOME("Home", Icons.Filled.Home),
+    FAVORITES("Favorieten", Icons.Filled.Favorite),
     LIVE("Live TV", Icons.Filled.LiveTv),
     MOVIES("Films", Icons.Filled.Movie),
     SERIES("Series", Icons.Filled.VideoLibrary),
-    FAVORITES("Favorieten", Icons.Filled.Favorite),
     // Pinned to the bottom of the rail, away from the content tabs.
     SETTINGS("Instellingen", Icons.Filled.Settings),
 }
@@ -322,7 +323,7 @@ private fun ExitDialog(onExit: () -> Unit, onDismiss: () -> Unit) {
     val stay = remember { FocusRequester() }
     Dialog(onDismissRequest = onDismiss) {
         Column(
-            Modifier.background(SurfaceColor, RoundedCornerShape(16.dp)).padding(32.dp),
+            Modifier.popupPanel().padding(32.dp),
             verticalArrangement = Arrangement.spacedBy(24.dp),
         ) {
             Text("BUIS afsluiten?", style = MaterialTheme.typography.headlineMedium)

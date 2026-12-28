@@ -1,5 +1,6 @@
 package nl.jordy.iptv.ui.profiles
 
+import nl.jordy.iptv.ui.components.popupPanel
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Backspace
 import android.view.KeyEvent
@@ -12,7 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -41,7 +41,6 @@ import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.Surface
 import nl.jordy.iptv.ui.components.Focus
 import nl.jordy.iptv.ui.theme.FocusBar
-import nl.jordy.iptv.ui.theme.SurfaceColor
 import nl.jordy.iptv.ui.theme.SurfaceRaised
 import nl.jordy.iptv.ui.theme.TextOnLight
 import nl.jordy.iptv.ui.theme.TextPrimary
@@ -73,7 +72,7 @@ fun PinDialog(title: String, onPin: (String) -> String?, onDismiss: () -> Unit, 
     Dialog(onDismissRequest = onDismiss) {
         Column(
             Modifier
-                .background(SurfaceColor, RoundedCornerShape(16.dp))
+                .popupPanel()
                 .padding(28.dp)
                 .width(380.dp)
                 .onPreviewKeyEvent {

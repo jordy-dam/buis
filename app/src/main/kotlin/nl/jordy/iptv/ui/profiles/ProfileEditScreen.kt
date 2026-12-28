@@ -1,5 +1,6 @@
 package nl.jordy.iptv.ui.profiles
 
+import nl.jordy.iptv.ui.components.popupPanel
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material.icons.Icons
@@ -27,7 +28,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -72,7 +72,6 @@ import nl.jordy.iptv.ui.components.TvTextField
 import nl.jordy.iptv.ui.settings.Header
 import nl.jordy.iptv.ui.settings.SettingRow
 import nl.jordy.iptv.ui.theme.SafeArea
-import nl.jordy.iptv.ui.theme.SurfaceColor
 import nl.jordy.iptv.ui.theme.TextPrimary
 import nl.jordy.iptv.ui.theme.TextSecondary
 import javax.inject.Inject
@@ -349,7 +348,7 @@ private fun DeleteDialog(name: String, onConfirm: () -> Unit, onDismiss: () -> U
     val cancel = remember { FocusRequester() }
     Dialog(onDismissRequest = onDismiss) {
         Column(
-            Modifier.background(SurfaceColor, RoundedCornerShape(16.dp)).padding(32.dp).width(520.dp),
+            Modifier.popupPanel().padding(32.dp).width(520.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
             Text("$name verwijderen?", style = MaterialTheme.typography.headlineMedium)

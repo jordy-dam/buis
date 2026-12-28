@@ -1,5 +1,14 @@
 package nl.jordy.iptv.ui.home
 
+import nl.jordy.iptv.ui.vod.returnsFrom
+import nl.jordy.iptv.ui.vod.FocusMemory
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.ui.unit.Dp
+import nl.jordy.iptv.ui.components.popupPanel
+import nl.jordy.iptv.ui.components.posterFacts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.width
@@ -7,7 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -38,7 +46,8 @@ import nl.jordy.iptv.data.profile.ProfileRepository
 import nl.jordy.iptv.data.repo.EpgRepository
 import nl.jordy.iptv.data.repo.Guide
 import nl.jordy.iptv.data.repo.GuideRepository
-import nl.jordy.iptv.data.repo.LibraryRepository
+import nl.jordy.iptv.data.repo.ContinueEntry
+import nl.jordy.iptv.data.repo.ContinueWatchingRepository
 import nl.jordy.iptv.ui.components.rememberNowAndNext
 import nl.jordy.iptv.data.xtream.ContentType
 import nl.jordy.iptv.data.xtream.NameParser
@@ -48,7 +57,6 @@ import nl.jordy.iptv.ui.components.PosterTile
 import nl.jordy.iptv.ui.components.lastInRow
 import nl.jordy.iptv.ui.theme.Rows
 import nl.jordy.iptv.ui.theme.TextSecondary
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -73,6 +81,7 @@ import nl.jordy.iptv.data.repo.FollowMatch
 import nl.jordy.iptv.data.repo.FollowMatches
 import nl.jordy.iptv.data.repo.FollowRepository
 import nl.jordy.iptv.ui.components.Focus
+import nl.jordy.iptv.ui.components.PosterDetails
 import nl.jordy.iptv.ui.theme.Live
 import java.time.Instant
 import java.time.LocalDate
@@ -101,14 +110,15 @@ data class ContinueItem(
     val progress: Float,
     val remainingMs: Long,
     val play: PlayerRoute,
-    /** Which saved position this is, so it can be removed from the row. */
-    val type: ContentType,
-    val itemId: Int,
+    /** What it stands for, so it can be removed from the row. */
+    val entry: ContinueEntry,
+    /** The next episode of a series, not started yet. */
+    val isNext: Boolean = false,
 )
 
 data class HomeState(
     val continueWatching: List<ContinueItem> = emptyList(),
-    /** The profile's guides that have channels, one row each. */
+    /** The profile's guides that have channels. */
     val guides: List<Guide> = emptyList(),
 ) {
     val isEmpty get() = continueWatching.isEmpty() && guides.isEmpty()
@@ -117,12 +127,15 @@ data class HomeState(
 @HiltViewModel
 class HomeViewModel @Inject constructor(
     private val db: AppDatabase,
-    private val library: LibraryRepository,
+    private val continueRepo: ContinueWatchingRepository,
     guides: GuideRepository,
     private val epg: EpgRepository,
     follows: FollowRepository,
     taste: TasteRepository,
 ) : ViewModel() {
+    /** The tile that was opened, over all rows: Back from a film or the player lands on it again. */
+    val focusMemory = FocusMemory()
+
     /** "Films voor jou": films that share genre, director or actors with what the profile liked. */
     val forYou = taste.suggestions(ContentType.MOVIE).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     /** "Series voor jou": the same taste, over the series. */
@@ -141,29 +154,77 @@ class HomeViewModel @Inject constructor(
 
     suspend fun nowAndNext(streamId: Int) = epg.nowAndNext(streamId)
 
-    fun removeFromContinue(c: ContinueItem) = viewModelScope.launch { library.forgetPosition(c.type, c.itemId) }
+    fun removeFromContinue(c: ContinueItem) = viewModelScope.launch { continueRepo.remove(c.entry) }
 
-    private val continueWatching = library.recentPositions(ROW_SIZE).map { positions -> positions.mapNotNull { resolve(it) } }
+    private val continueWatching = continueRepo.row.map { entries -> entries.map(::tile) }
+
+    init {
+        // Not while Home is still filling: the provider can wait.
+        viewModelScope.launch {
+            delay(5_000)
+            runCatching { continueRepo.lookForNewEpisodes() }
+        }
+    }
 
     val state = combine(continueWatching, guides.guides) { cw, g ->
         HomeState(cw, g.filter { it.channels.isNotEmpty() })
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
-    /** Null when the item is gone from the catalog, or an episode whose series was never opened here. */
-    private suspend fun resolve(p: PlaybackPositionEntity): ContinueItem? {
-        val progress = if (p.durationMs > 0) p.positionMs.toFloat() / p.durationMs else 0f
-        val left = (p.durationMs - p.positionMs).coerceAtLeast(0)
-        return when (p.type) {
-            ContentType.MOVIE -> db.catalog().movie(p.itemId)?.let { m ->
-                ContinueItem("m${m.streamId}", m.name, m.posterUrl, progress, left, PlayerRoute(PlayerRoute.Kind.MOVIE, m.streamId, m.name, m.containerExtension), p.type, p.itemId)
+    /** The text panel of a widened tile, only from what is on the device. Without a plot it still opens: it's the only place with the reason. */
+    suspend fun details(s: Taste.Suggestion, series: Boolean): PosterDetails {
+        val film = s.film
+        val row = if (series) db.catalog().series(film.streamId) else null
+        val info = if (series) null else db.movieInfo().get(film.streamId)
+        val facts = posterFacts(film.year, film.rating ?: info?.rating, row?.genre ?: info?.genre ?: film.genres.firstOrNull())
+        val why = when {
+            s.sequelOf != null -> "Vervolg op ${Taste.displayTitle(s.sequelOf)}"
+            s.wanted -> "Je wilde deze zien"
+            else -> s.because?.let { "Omdat je ${Taste.displayTitle(it)} leuk vond" }
+        }
+        // Films and series share the row, so a series says so.
+        return PosterDetails(
+            Taste.displayTitle(film.title, film.year),
+            if (series) listOf("Serie", facts).filter { it.isNotEmpty() }.joinToString(" · ") else facts,
+            (row?.plot ?: info?.plot).orEmpty().trim(), why,
+        )
+    }
+
+    suspend fun details(item: ContinueItem): PosterDetails {
+        val note = if (item.isNext) "Volgende aflevering" else "Nog ${remaining(item.remainingMs)}"
+        return when (val c = item.entry) {
+            is ContinueEntry.Film -> {
+                val m = c.movie
+                val info = db.movieInfo().get(m.streamId)
+                PosterDetails(Taste.displayTitle(m.name, m.year), posterFacts(m.year, m.rating ?: info?.rating, info?.genre), info?.plot.orEmpty().trim(), note)
             }
-            ContentType.SERIES -> {
-                val e = db.episodes().episode(p.itemId) ?: return null
-                val s = db.catalog().series(e.seriesId)
-                val title = "${s?.name ?: e.title} · S${e.season} A${e.number}"
-                ContinueItem("e${e.episodeId}", title, s?.coverUrl ?: e.imageUrl, progress, left, PlayerRoute(PlayerRoute.Kind.EPISODE, e.episodeId, title, e.containerExtension), p.type, p.itemId)
+            is ContinueEntry.Series -> {
+                val e = c.entry.episode
+                val s = c.series ?: db.catalog().series(c.seriesId)
+                PosterDetails(
+                    Taste.displayTitle(s?.name ?: e.title, s?.year),
+                    "S${e.season} A${e.number} · ${e.title}",
+                    (e.plot?.takeIf { it.isNotBlank() } ?: s?.plot).orEmpty().trim(), note,
+                )
             }
-            ContentType.LIVE -> null
+        }
+    }
+
+    private fun tile(c: ContinueEntry): ContinueItem {
+        fun progress(p: PlaybackPositionEntity?) = if (p != null && p.durationMs > 0) p.positionMs.toFloat() / p.durationMs else 0f
+        fun left(p: PlaybackPositionEntity?) = p?.let { (it.durationMs - it.positionMs).coerceAtLeast(0) } ?: 0
+        return when (c) {
+            is ContinueEntry.Film -> c.movie.let { m ->
+                ContinueItem("m${m.streamId}", m.name, m.posterUrl, progress(c.position), left(c.position), PlayerRoute(PlayerRoute.Kind.MOVIE, m.streamId, m.name, m.containerExtension), c)
+            }
+            is ContinueEntry.Series -> {
+                val e = c.entry.episode
+                val title = "${c.series?.name ?: e.title} · S${e.season} A${e.number}"
+                // One tile per series, so its key stays the same when the episode moves on.
+                ContinueItem(
+                    "s${c.seriesId}", title, c.series?.coverUrl ?: e.imageUrl, progress(c.entry.position), left(c.entry.position),
+                    PlayerRoute(PlayerRoute.Kind.EPISODE, e.episodeId, title, e.containerExtension), c, isNext = c.entry.position == null,
+                )
+            }
         }
     }
 
@@ -172,7 +233,15 @@ class HomeViewModel @Inject constructor(
     }
 }
 
-/** The watching profile's start screen, only what's personal: where they left off, what's coming up, a row per guide, films for them. Browsing (Nieuw too) is at Films. */
+/** One from each in turn, the rest of the longer one behind it: neither films nor series end up out of sight. */
+internal fun <T> alternate(a: List<T>, b: List<T>): List<T> =
+    (0 until maxOf(a.size, b.size)).flatMap { listOfNotNull(a.getOrNull(it), b.getOrNull(it)) }
+
+/**
+ * The watching profile's start screen, only what's personal, in three rows that fit one screen: where
+ * they left off, on tv (what they follow, then their guides' channels), films and series for them.
+ * Browsing (Nieuw too) is at Films.
+ */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun HomeScreen(onPlay: (PlayerRoute) -> Unit, onOpenMovie: (Int) -> Unit, onOpenSeries: (Int) -> Unit, onOpenTaste: (series: Boolean) -> Unit, vm: HomeViewModel = hiltViewModel()) {
@@ -181,7 +250,6 @@ fun HomeScreen(onPlay: (PlayerRoute) -> Unit, onOpenMovie: (Int) -> Unit, onOpen
     val upcoming by vm.upcoming.collectAsStateWithLifecycle()
     val forYou by vm.forYou.collectAsStateWithLifecycle()
     val seriesForYou by vm.seriesForYou.collectAsStateWithLifecycle()
-    var focusedContinue by remember { mutableStateOf<ContinueItem?>(null) }
     var confirmRemove by remember { mutableStateOf<ContinueItem?>(null) }
     // After a removal the tile is gone: focus moves to its neighbour, or it would be lost.
     val tileFocus = remember { mutableMapOf<String, FocusRequester>() }
@@ -195,6 +263,7 @@ fun HomeScreen(onPlay: (PlayerRoute) -> Unit, onOpenMovie: (Int) -> Unit, onOpen
     confirmRemove?.let { c ->
         RemoveDialog(
             title = c.title,
+            series = c.entry is ContinueEntry.Series,
             onConfirm = {
                 val list = s.continueWatching
                 val i = list.indexOf(c)
@@ -205,7 +274,7 @@ fun HomeScreen(onPlay: (PlayerRoute) -> Unit, onOpenMovie: (Int) -> Unit, onOpen
             onDismiss = { confirmRemove = null },
         )
     }
-    LazyColumn(contentPadding = PaddingValues(bottom = 48.dp), verticalArrangement = Arrangement.spacedBy(Rows.sectionGap)) {
+    LazyColumn(modifier = Modifier.onFocusChanged { if (it.hasFocus) vm.focusMemory.clear() }, contentPadding = PaddingValues(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (s.isEmpty) {
             item {
                 Text(
@@ -227,74 +296,104 @@ fun HomeScreen(onPlay: (PlayerRoute) -> Unit, onOpenMovie: (Int) -> Unit, onOpen
                         PosterTile(
                             title = c.title,
                             imageUrl = c.imageUrl,
-                            progress = c.progress,
-                            onClick = { onPlay(c.play) },
+                            progress = c.progress.takeIf { !c.isNext },
+                            label = if (c.isNext) "Volgende" else null,
+                            details = { vm.details(c) },
+                            onClick = { vm.focusMemory.opened(c.key); onPlay(c.play) },
                             onLongClick = { confirmRemove = c },
-                            modifier = Modifier.lastInRow(c == s.continueWatching.last())
-                                .focusRequester(tileFocus.getOrPut(c.key) { FocusRequester() })
-                                .onFocusChanged { if (it.isFocused) focusedContinue = c else if (focusedContinue == c) focusedContinue = null },
+                            modifier = Modifier.lastInRow(c == s.continueWatching.last()).returnsFrom(vm.focusMemory, c.key)
+                                .focusRequester(tileFocus.getOrPut(c.key) { FocusRequester() }),
                         )
                     }
                 }
-                // What the focused tile is, even when its artwork has no title. Always one line high, so nothing jumps.
-                Text(
-                    focusedContinue?.let { "${it.title} · nog ${remaining(it.remainingMs)}" } ?: " ",
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = TextSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(start = 12.dp, top = 14.dp),
-                )
             }
         }
-        if (upcoming.isNotEmpty()) {
-            item(key = "upcoming") {
-                Text("Wat je volgt", style = MaterialTheme.typography.titleLarge)
-                LazyRow(
-                    contentPadding = Rows.tilePadding,
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                    modifier = Modifier.focusRestorer(),
-                ) {
-                    items(upcoming, key = { it.key }) { m ->
+        // A channel in two guides shows once; zapping goes through the first.
+        val channels = s.guides.flatMap { g -> g.channels.map { g to it } }.distinctBy { it.second.streamId }
+        if (upcoming.isNotEmpty() || channels.isNotEmpty()) {
+            item(key = "tv") {
+                Text("Nu op tv", style = MaterialTheme.typography.titleLarge)
+                StartingRow(upcoming.firstOrNull()?.key ?: channels.first().second.streamId, gap = 16.dp) {
+                    items(upcoming, key = { "follow/${it.key}" }) { m ->
                         UpcomingCard(m, onClick = {
+                            vm.focusMemory.opened("follow/${m.key}")
                             onPlay(PlayerRoute(PlayerRoute.Kind.LIVE, m.streamId, m.channelName, categoryId = m.categoryId))
-                        }, modifier = Modifier.lastInRow(m == upcoming.last()))
+                        }, modifier = Modifier.lastInRow(channels.isEmpty() && m == upcoming.last()).returnsFrom(vm.focusMemory, "follow/${m.key}"))
                     }
-                }
-            }
-        }
-        s.guides.forEach { guide ->
-            item(key = "guide/${guide.id}") {
-                // The guide's own name ("Sport") says little on its own: say it's one of yours.
-                Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(guide.name, style = MaterialTheme.typography.titleLarge)
-                    Text("jouw gids", style = MaterialTheme.typography.bodyLarge, color = TextSecondary, modifier = Modifier.padding(bottom = 2.dp))
-                }
-                LazyRow(
-                    contentPadding = Rows.tilePadding,
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                    modifier = Modifier.focusRestorer(),
-                ) {
-                    items(guide.channels, key = { it.streamId }) { c ->
+                    items(channels, key = { "channel/${it.second.streamId}" }) { (guide, c) ->
                         ChannelCard(
                             name = NameParser.parse(c.name).title,
                             logoUrl = c.logoUrl,
                             now = rememberNowAndNext(c.streamId, vm::nowAndNext).first,
                             // Zapping from here goes through this guide, as on Favorieten.
-                            onClick = { onPlay(PlayerRoute(PlayerRoute.Kind.LIVE, c.streamId, c.name, categoryId = PlayerRoute.guideCategory(guide.id))) },
-                            modifier = Modifier.lastInRow(c == guide.channels.last()),
+                            onClick = {
+                                vm.focusMemory.opened("channel/${c.streamId}")
+                                onPlay(PlayerRoute(PlayerRoute.Kind.LIVE, c.streamId, c.name, categoryId = PlayerRoute.guideCategory(guide.id)))
+                            },
+                            modifier = Modifier.lastInRow(c == channels.last().second).returnsFrom(vm.focusMemory, "channel/${c.streamId}"),
                         )
                     }
                 }
             }
         }
         item(key = "foryou") {
-            TasteRow("Films voor jou", forYou, onLearn = { onOpenTaste(false) }, onOpen = { onOpenMovie(it.streamId) })
-        }
-        item(key = "seriesforyou") {
-            TasteRow("Series voor jou", seriesForYou, onLearn = { onOpenTaste(true) }, onOpen = { onOpenSeries(it.streamId) }, series = true)
+            val picks = remember(forYou, seriesForYou) { alternate(forYou.map { false to it }, seriesForYou.map { true to it }) }
+            Text("Voor jou", style = MaterialTheme.typography.titleLarge)
+            StartingRow(picks.firstOrNull()?.second?.film?.key, gap = Rows.tileGap) {
+                items(picks, key = { (series, f) -> "$series/${f.film.key}" }) { (series, f) ->
+                    PosterTile(
+                        title = f.film.title,
+                        imageUrl = f.film.posterUrl,
+                        watched = !series && nl.jordy.iptv.ui.components.LocalWatchedFilms.current.has(f.film.streamId, f.film.key),
+                        onClick = {
+                            vm.focusMemory.opened("$series/${f.film.key}")
+                            if (series) onOpenSeries(f.film.streamId) else onOpenMovie(f.film.streamId)
+                        },
+                        modifier = Modifier.returnsFrom(vm.focusMemory, "$series/${f.film.key}"),
+                        details = { vm.details(f, series) },
+                        onLongClick = {},
+                    )
+                }
+                item(key = "learn") { LearnTasteTile(first = forYou.isEmpty(), series = false, onClick = { onOpenTaste(false) }) }
+                item(key = "learnseries") {
+                    LearnTasteTile(first = seriesForYou.isEmpty(), series = true, onClick = { onOpenTaste(true) }, modifier = Modifier.lastInRow(true))
+                }
+            }
+            if (picks.isEmpty()) {
+                Text(
+                    "Zeg van tien films of series of je ze leuk vindt, dan zoekt BUIS er meer bij.",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = TextSecondary,
+                    modifier = Modifier.padding(start = 12.dp, top = 6.dp),
+                )
+            }
         }
     }
+}
+
+/**
+ * A row filled from sources that arrive one after the other. A lazy row holds on to the tile it shows,
+ * so what is put in front of it later would start out of sight: go back to the start, unless the
+ * viewer is in the row. [first] is the first tile's key; coming back from a film changes nothing.
+ */
+@Composable
+private fun StartingRow(first: Any?, gap: Dp, content: LazyListScope.() -> Unit) {
+    val state = rememberLazyListState()
+    var hasFocus by remember { mutableStateOf(false) }
+    var seen by rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(first) {
+        val key = first?.toString()
+        if (key != seen && !hasFocus) state.scrollToItem(0)
+        seen = key
+    }
+    LazyRow(
+        state = state,
+        contentPadding = Rows.tilePadding,
+        horizontalArrangement = Arrangement.spacedBy(gap),
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.onFocusChanged { hasFocus = it.hasFocus }.focusRestorer(),
+        content = content,
+    )
 }
 
 /** A followed programme: when and where on top, the title below. OK tunes in. */
@@ -340,16 +439,17 @@ internal fun whenLabel(startSec: Long): String {
 
 /** Long-press on a "Verder kijken" tile. Focus starts on Verwijderen: it's what the long-press was for. */
 @Composable
-private fun RemoveDialog(title: String, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+private fun RemoveDialog(title: String, series: Boolean, onConfirm: () -> Unit, onDismiss: () -> Unit) {
     val remove = remember { FocusRequester() }
     Dialog(onDismissRequest = onDismiss) {
         Column(
-            Modifier.ignoreHeldKey().background(SurfaceColor, RoundedCornerShape(16.dp)).padding(32.dp).width(520.dp),
+            Modifier.ignoreHeldKey().popupPanel().padding(32.dp).width(520.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
             Text("Uit Verder kijken halen?", style = MaterialTheme.typography.headlineMedium)
             Text(
-                "$title verdwijnt uit deze rij. Kijk je hem later toch, dan begint hij vooraan.",
+                if (series) "$title verdwijnt uit deze rij. Kijk je de serie later weer, dan komt hij terug."
+                else "$title verdwijnt uit deze rij. Kijk je hem later toch, dan begint hij vooraan.",
                 style = MaterialTheme.typography.bodyLarge,
                 color = TextSecondary,
             )
@@ -368,7 +468,7 @@ private fun remaining(ms: Long): String {
     return if (min >= 60) "${min / 60} u ${min % 60} min" else "$min min"
 }
 
-/** First in "Voor jou": opens "Leer mijn smaak". The size of a poster, so the row stays one height. */
+/** Last in "Voor jou", one for films and one for series: opens "Leer mijn smaak". The size of a poster, so the row stays one height. */
 @Composable
 private fun LearnTasteTile(first: Boolean, series: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     androidx.tv.material3.Card(
@@ -382,67 +482,11 @@ private fun LearnTasteTile(first: Boolean, series: Boolean, onClick: () -> Unit,
         Column(Modifier.fillMaxSize().padding(8.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
             Icon(Icons.Filled.ThumbUp, contentDescription = null, tint = Live, modifier = Modifier.size(26.dp))
             Text(
-                if (first) "Leer mijn smaak" else if (series) "Meer series beoordelen" else "Meer films beoordelen",
+                if (first) "Leer mijn smaak: ${if (series) "series" else "films"}" else if (series) "Meer series beoordelen" else "Meer films beoordelen",
                 style = MaterialTheme.typography.labelMedium,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.padding(top = 8.dp),
             )
         }
     }
-}
-
-
-/**
- * "Films voor jou" or "Series voor jou": "Leer mijn smaak" first, then the suggestions, and under
- * the row why the focused one is there. The line is always one line high, so nothing jumps.
- */
-@OptIn(ExperimentalComposeUiApi::class)
-@Composable
-private fun TasteRow(title: String, items: List<Taste.Suggestion>, onLearn: () -> Unit, onOpen: (Taste.Film) -> Unit, series: Boolean = false) {
-    var focused by remember { mutableStateOf<Taste.Suggestion?>(null) }
-    Text(title, style = MaterialTheme.typography.titleLarge)
-    LazyRow(
-        contentPadding = Rows.tilePadding,
-        horizontalArrangement = Arrangement.spacedBy(Rows.tileGap),
-        modifier = Modifier.focusRestorer(),
-    ) {
-        item(key = "learn") {
-            LearnTasteTile(
-                first = items.isEmpty(),
-                series = series,
-                onClick = onLearn,
-                modifier = Modifier.lastInRow(items.isEmpty()).onFocusChanged { if (it.isFocused) focused = null },
-            )
-        }
-        items(items, key = { it.film.key }) { f ->
-            PosterTile(
-                title = f.film.title,
-                imageUrl = f.film.posterUrl,
-                watched = !series && nl.jordy.iptv.ui.components.LocalWatchedFilms.current.has(f.film.streamId, f.film.key),
-                onClick = { onOpen(f.film) },
-                onLongClick = {},
-                modifier = Modifier.lastInRow(f == items.last())
-                    .onFocusChanged { if (it.isFocused) focused = f else if (focused == f) focused = null },
-            )
-        }
-    }
-    Text(
-        focused?.let { f ->
-            listOfNotNull(
-                Taste.displayTitle(f.film.title, f.film.year),
-                Taste.ratingLabel(f.film.rating),
-                when {
-                    f.sequelOf != null -> "vervolg op ${Taste.displayTitle(f.sequelOf)}"
-                    f.wanted -> "je wilde deze zien"
-                    else -> f.because?.let { "omdat je ${Taste.displayTitle(it)} leuk vond" }
-                },
-            ).joinToString(" · ")
-        }
-            ?: if (items.isEmpty()) "Zeg van tien ${if (series) "series" else "films"} of je ze leuk vindt, dan zoekt BUIS er ${if (series) "series" else "films"} bij." else " ",
-        style = MaterialTheme.typography.bodyLarge,
-        color = TextSecondary,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-        modifier = Modifier.padding(start = 12.dp, top = 14.dp),
-    )
 }
