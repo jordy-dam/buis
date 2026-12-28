@@ -28,7 +28,7 @@ the wifi also dropped twice at 19:40 (that switches wireless debugging off), and
 likely the count lagging behind the tv's own last stream; a minute and a half later the speed test ran: 94 Mbit/s over wifi.
 **In that build too:** Instellingen → Kijken → "Snelheid testen" (`SpeedTest`, `SpeedTestRow`): downloads a recent film from the
 provider for 10 s and shows Mbit/s; refuses when `active_cons` has reached `max_connections`, stops when you leave the section. Checked on the emulator.
-**After that, not committed, on no tv yet:** reminders and bedtime sit above the player bar and never share the corner with a player card (`CornerTurn`).
+**Newest, 80806e6, release on all three tvs since 2026-12-28 20:19 (not opened there yet):** reminders and bedtime sit above the player bar and never share the corner with a player card (`CornerTurn`).
 421 tests green; on the emulator bedtime above the bar and bedtime after the sleep timer were seen, a reminder over a player card was not.
 Started without a crash on the bedroom tv and Yasper's; not opened in the living room (NLZIET was playing). Next: an evening on Yasper's Chromecast and read Afspeelkwaliteit there. Known: many quick
 Right presses in one burst on the progress line move less than expected (older behaviour); a held key is untested.
