@@ -20,6 +20,7 @@ object XtreamParser {
             status = user?.str("status"),
             expiresAt = user?.long("exp_date"),
             maxConnections = user?.int("max_connections"),
+            activeConnections = user?.int("active_cons"),
             timezone = root.asObjectOrNull()?.obj("server_info")?.str("timezone"),
         )
     }

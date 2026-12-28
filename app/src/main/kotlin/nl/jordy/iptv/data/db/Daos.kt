@@ -57,6 +57,8 @@ interface CatalogDao {
     @Query("SELECT * FROM live_channel WHERE streamId IN (:ids) GROUP BY streamId")
     suspend fun liveByIds(ids: List<Int>): List<LiveChannelEntity>
 
+    /** The latest films, for the speed test: the ones most likely to still be there. */
+    @Query("SELECT * FROM movie GROUP BY streamId ORDER BY addedAt DESC LIMIT :limit") suspend fun newestMovies(limit: Int): List<MovieEntity>
     @Query("SELECT * FROM movie WHERE streamId IN (:ids) GROUP BY streamId")
     suspend fun moviesByIds(ids: List<Int>): List<MovieEntity>
 
