@@ -14,7 +14,7 @@ moving, find it with `adb mdns services` or a scan of port 5555). The bedroom ru
 (private). main is pushed and equals origin/main (30b6e50, 2026-12-10). Decisions: `.agents/decisions/`.
 
 ## State
-**2026-12-28, branch `feature/speler-en-kijkcomfort`, committed but not pushed or merged, the 18:11 release build (schema 36) is on all three tvs since 28 Dec 19:35:** player along the edges, fast
+**2026-12-28, branch `feature/speler-en-kijkcomfort`, merged to main, the 18:11 release build (schema 36) is on all three tvs since 28 Dec 19:35:** player along the edges, fast
 forward 2×/3×/5× instead of the intro jump, next episode from 90 %, one "Verder kijken" tile per series with the next
 episode, larger film buffer plus Afspeelkwaliteit (logcat `BUIS-quality`), Kijkmodus off by default and only in the dark,
 widening posters on Home and in the Films/Series grids (`GridPosterTile`, panel over the neighbours, a missing plot is
