@@ -3,6 +3,8 @@ package nl.jordy.iptv.data.sync
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
@@ -167,6 +169,21 @@ class CatalogSyncTest {
         assertEquals(0, again.removed[ContentType.MOVIE])
         assertEquals(1_200, db.catalog().movieCount())
         assertEquals(1, db.search().match("\"film 7\"", emptyList(), 10).count { it.itemId == 7 })
+    }
+
+    @Test
+    fun `a sync cut off by someone starting a film is made whole by the next one`() = runTest {
+        responses["get_vod_categories"] = categories("c0")
+        responses["get_vod_streams"] = movies(3_000) { "c0" }
+        val job = launch { sync.run(creds) { if (it.type == ContentType.MOVIE && it.items >= 1_000) coroutineContext[Job]!!.cancel() } }
+        job.join()
+        assertTrue(job.isCancelled)
+        assertTrue(db.catalog().movieCount() < 3_000)
+
+        sync.run(creds)
+
+        assertEquals(3_000, db.catalog().movieCount())
+        assertEquals("not twice in search", 1, db.search().match("\"film 7\"", emptyList(), 10).count { it.itemId == 7 })
     }
 
     @Test
