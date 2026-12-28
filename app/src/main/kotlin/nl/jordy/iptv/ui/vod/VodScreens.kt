@@ -1,5 +1,7 @@
 package nl.jordy.iptv.ui.vod
 
+import nl.jordy.iptv.ui.components.PosterTexts
+import nl.jordy.iptv.ui.components.GridPosterTile
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -38,7 +40,6 @@ import nl.jordy.iptv.data.repo.LibraryRepository
 import nl.jordy.iptv.data.profile.ProfileRepository
 import nl.jordy.iptv.data.settings.filteredBy
 import nl.jordy.iptv.data.xtream.ContentType
-import nl.jordy.iptv.ui.components.PosterTile
 import javax.inject.Inject
 
 private val pagingConfig = PagingConfig(pageSize = 40, prefetchDistance = 20, enablePlaceholders = false)
@@ -64,7 +65,7 @@ private fun selectedOf(picked: Flow<String?>, sections: Flow<List<Pair<String?, 
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
-class MoviesViewModel @Inject constructor(db: AppDatabase, private val profiles: ProfileRepository, private val library: LibraryRepository) : ViewModel() {
+class MoviesViewModel @Inject constructor(db: AppDatabase, private val profiles: ProfileRepository, private val library: LibraryRepository, private val texts: PosterTexts) : ViewModel() {
     private val dao = db.catalog()
     val focusMemory = FocusMemory()
 
@@ -141,12 +142,14 @@ class MoviesViewModel @Inject constructor(db: AppDatabase, private val profiles:
         .map { list -> list.filter { it.durationMs > 0 }.associate { it.itemId to it.positionMs.toFloat() / it.durationMs } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
+    suspend fun details(m: MovieEntity) = texts.movie(m)
+
     fun toggleFavorite(m: MovieEntity) = viewModelScope.launch { library.toggleFavorite(ContentType.MOVIE, m.streamId, m.name, m.posterUrl) }
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
-class SeriesViewModel @Inject constructor(db: AppDatabase, private val profiles: ProfileRepository, private val library: LibraryRepository) : ViewModel() {
+class SeriesViewModel @Inject constructor(db: AppDatabase, private val profiles: ProfileRepository, private val library: LibraryRepository, private val texts: PosterTexts) : ViewModel() {
     private val dao = db.catalog()
     val focusMemory = FocusMemory()
 
@@ -179,6 +182,8 @@ class SeriesViewModel @Inject constructor(db: AppDatabase, private val profiles:
 
     val favorites = library.favoriteIds(ContentType.SERIES).map { it.toSet() }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
 
+    fun details(s: SeriesEntity) = texts.series(s)
+
     fun toggleFavorite(s: SeriesEntity) = viewModelScope.launch { library.toggleFavorite(ContentType.SERIES, s.seriesId, s.name, s.coverUrl) }
 }
 
@@ -197,12 +202,14 @@ fun MoviesScreen(onOpenMovie: (Int) -> Unit, vm: MoviesViewModel = hiltViewModel
         GenreChips(genres, genre, { vm.genre.value = it }, lengthLabel = FilmFilters.lengthLabel(maxSecs), lengthActive = maxSecs > 0, onLength = vm::nextLength)
     }, emptyText = if (genre != null || maxSecs > 0) {
         "Geen films die hier passen. Stemming en lengte werken met filmgegevens; BUIS haalt die op de achtergrond op voor je voorkeurslanden."
-    } else null, tile = { tile, modifier ->
+    } else null, tile = { tile, modifier, panelLeft ->
         val movie = tile.movie
-        PosterTile(
+        GridPosterTile(
             title = movie.name,
             imageUrl = movie.posterUrl,
             width = GridPosterWidth,
+            panelLeft = panelLeft,
+            details = { vm.details(movie) },
             label = if (tile.versions > 1) "${tile.versions} versies" else null,
             favorite = movie.streamId in favorites,
             progress = progress[movie.streamId],
@@ -228,11 +235,13 @@ fun SeriesScreen(onOpenSeries: (Int) -> Unit, vm: SeriesViewModel = hiltViewMode
     val items = vm.items.collectAsLazyPagingItems()
     CategoryBrowser(
         sections, filtered, vm::toggleShowAll, selected, vm::select, items, { it.seriesId }, vm.focusMemory, onPin = vm::togglePin,
-        tile = { series, modifier ->
-            PosterTile(
+        tile = { series, modifier, panelLeft ->
+            GridPosterTile(
                 title = series.name,
                 imageUrl = series.coverUrl,
                 width = GridPosterWidth,
+                panelLeft = panelLeft,
+                details = { vm.details(series) },
                 favorite = series.seriesId in favorites,
                 watched = nl.jordy.iptv.ui.components.LocalWatchedFilms.current.hasSeries(series.seriesId),
                 onClick = {

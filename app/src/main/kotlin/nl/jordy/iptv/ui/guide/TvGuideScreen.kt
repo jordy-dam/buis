@@ -1,5 +1,6 @@
 package nl.jordy.iptv.ui.guide
 
+import nl.jordy.iptv.ui.components.popupPanel
 import nl.jordy.iptv.ui.components.creditsLine
 import nl.jordy.iptv.ui.components.episodeLine
 import nl.jordy.iptv.ui.components.factsLine
@@ -102,7 +103,6 @@ import nl.jordy.iptv.ui.theme.FocusFill
 import nl.jordy.iptv.ui.theme.Live
 import nl.jordy.iptv.ui.theme.RowSurface
 import nl.jordy.iptv.ui.theme.SafeArea
-import nl.jordy.iptv.ui.theme.SurfaceColor
 import nl.jordy.iptv.ui.theme.SurfaceRaised
 import nl.jordy.iptv.ui.theme.TextSecondary
 import java.time.Instant
@@ -552,7 +552,7 @@ private fun ProgrammeDialog(c: GridChannel, p: EpgEntry, onDismiss: () -> Unit, 
     val first = remember { FocusRequester() }
     Dialog(onDismissRequest = onDismiss) {
         Column(
-            Modifier.ignoreHeldKey().background(SurfaceColor, RoundedCornerShape(16.dp)).padding(32.dp).width(560.dp),
+            Modifier.ignoreHeldKey().popupPanel().padding(32.dp).width(560.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text("${c.name}  ·  ${dayLabel(p.start)} ${p.slot()}", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = Live)

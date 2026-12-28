@@ -391,6 +391,21 @@ class MigrationTest {
         }
     }
 
+    @Test
+    fun `35 to 36 adds the release date and keeps film details without fetching them all again`() {
+        helper.createDatabase(DB, 35).use { db ->
+            db.execSQL("INSERT INTO movie_info (streamId, genre, plot, fetchedAt, failed) VALUES (7, 'Drama', 'Een plot', 99, 0)")
+        }
+        helper.runMigrationsAndValidate(DB, 36, true).use { db ->
+            db.query("SELECT plot, failed, releaseDate FROM movie_info").use {
+                it.moveToFirst()
+                assertEquals("Een plot", it.getString(0))
+                assertEquals("not queued for a re-fetch", 0, it.getInt(1))
+                assertEquals(true, it.isNull(2))
+            }
+        }
+    }
+
     private fun SupportSQLiteDatabase.insertPhase1Data() {
         execSQL("INSERT INTO favorite (type, itemId, name, imageUrl, addedAt) VALUES ('LIVE', 101, '┃NL┃ NPO 1 HD', NULL, 1)")
         execSQL("INSERT INTO playback_position (type, itemId, positionMs, durationMs, updatedAt) VALUES ('MOVIE', 5001, 62000, 180000, 2)")

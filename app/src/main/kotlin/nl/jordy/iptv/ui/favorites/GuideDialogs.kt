@@ -1,6 +1,6 @@
 package nl.jordy.iptv.ui.favorites
 
-import androidx.compose.foundation.background
+import nl.jordy.iptv.ui.components.popupPanel
 import androidx.compose.foundation.focusGroup
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -44,12 +43,11 @@ import nl.jordy.iptv.ui.components.PrimaryButton
 import nl.jordy.iptv.ui.components.SecondaryButton
 import nl.jordy.iptv.ui.components.TvTextField
 import nl.jordy.iptv.ui.components.ignoreHeldKey
-import nl.jordy.iptv.ui.theme.SurfaceColor
 import nl.jordy.iptv.ui.theme.TextSecondary
 
 @Composable
 private fun DialogColumn(content: @Composable () -> Unit) = Column(
-    Modifier.ignoreHeldKey().background(SurfaceColor, RoundedCornerShape(16.dp)).padding(32.dp).width(560.dp),
+    Modifier.ignoreHeldKey().popupPanel().padding(32.dp).width(560.dp),
     verticalArrangement = Arrangement.spacedBy(20.dp),
 ) { content() }
 

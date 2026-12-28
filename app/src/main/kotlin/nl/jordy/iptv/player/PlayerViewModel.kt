@@ -1,5 +1,7 @@
 package nl.jordy.iptv.player
 
+import nl.jordy.iptv.data.settings.SubtitleStyleStore
+import nl.jordy.iptv.data.settings.SubtitleStyle
 import nl.jordy.iptv.data.home.BioscoopModus
 import nl.jordy.iptv.data.home.NowOnTv
 import nl.jordy.iptv.data.home.NowOnTvReporter
@@ -22,7 +24,13 @@ import androidx.media3.common.Tracks
 import nl.jordy.iptv.data.settings.UserPrefs
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
-import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.analytics.AnalyticsListener
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.TransferListener
+import android.app.ActivityManager
+import java.util.concurrent.atomic.AtomicLong
+import nl.jordy.iptv.data.settings.PlaybackQualityStore
 import nl.jordy.iptv.data.settings.LiveDelay
 import nl.jordy.iptv.data.settings.LiveDelayStepper
 import nl.jordy.iptv.data.settings.ChannelDelays
@@ -52,7 +60,6 @@ import nl.jordy.iptv.BuildConfig
 import nl.jordy.iptv.data.auth.CredentialStore
 import nl.jordy.iptv.data.db.AppDatabase
 import nl.jordy.iptv.data.db.EpisodeEntity
-import nl.jordy.iptv.data.db.SeriesIntroEntity
 import nl.jordy.iptv.data.db.LiveChannelEntity
 import nl.jordy.iptv.data.profile.ProfileRepository
 import nl.jordy.iptv.data.subs.OpenSubtitles
@@ -121,8 +128,14 @@ data class PlayerUiState(
     val replayHint: String? = null,
     /** Why an OpenSubtitles file didn't come ("De downloads van vandaag zijn op."), for a few seconds. */
     val subtitleNote: String? = null,
-    /** Episodes: where "Intro overslaan" jumps to, while the card shows. */
-    val skipIntroTo: Long? = null,
+    /** Films and episodes: fast forward with the picture on, 2, 3 or 5 times; null = normal. */
+    val speed: Int? = null,
+    /** Episodes: the series' name, the bar's title; [title] has the episode in it too. */
+    val series: String? = null,
+    /** Episodes: there is a next one ("S1 · A4"), for the bar's button. */
+    val nextCode: String? = null,
+    /** Episodes: past [Autoplay.CREDITS_FRACTION], so Down goes straight to the next episode. */
+    val nearEnd: Boolean = false,
     /** Live: the stream dropped and the player is getting it back. */
     val reconnecting: Boolean = false,
     /** Live: the channel's versions (same name, other category or quality), best bet first; empty when there's only one. */
@@ -194,16 +207,33 @@ class PlayerViewModel @Inject constructor(
     private val taste: TasteRepository,
     private val bioscoop: BioscoopModus,
     private val nowOnTv: NowOnTv,
+    private val quality: PlaybackQualityStore,
+    private val subtitleStyleStore: SubtitleStyleStore,
 ) : ViewModel() {
 
     val route = savedState.toRoute<PlayerRoute>()
     val isLive = route.kind == PlayerRoute.Kind.LIVE
+
+    val subtitleStyle = subtitleStyleStore.style.stateIn(viewModelScope, SharingStarted.Eagerly, SubtitleStyle())
+    fun nextSubtitleSize() { viewModelScope.launch { subtitleStyleStore.update(SubtitleStyle::nextSize) } }
+    fun nextSubtitleFont() { viewModelScope.launch { subtitleStyleStore.update(SubtitleStyle::nextFont) } }
 
     /** Instellingen → Kijken → Beeldfrequentie volgen, for the whole tv. */
     val matchFrameRate = frameRateStore.enabled.stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     private val _state = MutableStateFlow(PlayerUiState(title = route.title))
     val state = _state.asStateFlow()
+
+    /** Every byte the player got from the network, for [PlaybackMeter]. Counted on the loading threads. */
+    private val receivedBytes = AtomicLong()
+    private val received = object : TransferListener {
+        override fun onTransferInitializing(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) = Unit
+        override fun onTransferStart(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) = Unit
+        override fun onBytesTransferred(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean, bytesTransferred: Int) {
+            if (isNetwork) receivedBytes.addAndGet(bytesTransferred.toLong())
+        }
+        override fun onTransferEnd(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) = Unit
+    }
 
     val player: ExoPlayer = ExoPlayer.Builder(
         context,
@@ -212,23 +242,19 @@ class PlayerViewModel @Inject constructor(
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
             .setEnableDecoderFallback(true),
     )
-        .setLoadControl(
-            DefaultLoadControl.Builder()
-                // Start rendering after 1s of buffer instead of the default 2.5s: the biggest single zap-time win.
-                .setBufferDurationsMs(15_000, 50_000, 1_000, 2_500)
-                // Keep the last minute: instant replay in live seeks back into it instead of refetching.
-                .setBackBuffer(60_000, true)
-                .build(),
-        )
+        .setLoadControl(PlayerBuffers.of(isLive, context.getSystemService(ActivityManager::class.java).memoryClass).loadControl())
         .setMediaSourceFactory(
             DefaultMediaSourceFactory(
                 DefaultHttpDataSource.Factory()
                     .setConnectTimeoutMs(8_000)
                     .setReadTimeoutMs(15_000)
+                    .setTransferListener(received)
                     .setAllowCrossProtocolRedirects(true),
             ).setLoadErrorHandlingPolicy(FailFastLoadErrorPolicy()),
         )
         .build()
+
+    private var meter = PlaybackMeter()
 
     private var credentials: XtreamCredentials? = null
     private var liveSources: LiveSources? = null
@@ -252,6 +278,8 @@ class PlayerViewModel @Inject constructor(
 
             override fun onPlaybackStateChanged(state: Int) {
                 _state.update { it.copy(buffering = state == Player.STATE_BUFFERING) }
+                // Also while paused, when "playing" never comes.
+                if (!isLive && state == Player.STATE_READY && _state.value.reconnecting) _state.update { it.copy(reconnecting = false) }
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -282,6 +310,16 @@ class PlayerViewModel @Inject constructor(
             }
 
             override fun onPlayerError(error: PlaybackException) = handleError(error)
+        })
+        player.addAnalyticsListener(object : AnalyticsListener {
+            // At 5x frames are dropped on purpose.
+            override fun onDroppedVideoFrames(eventTime: AnalyticsListener.EventTime, droppedFrames: Int, elapsedMs: Long) {
+                if (_state.value.speed == null) meter.dropped(droppedFrames)
+            }
+
+            override fun onPositionDiscontinuity(eventTime: AnalyticsListener.EventTime, oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
+                if (reason == Player.DISCONTINUITY_REASON_SEEK) meter.seeked()
+            }
         })
         viewModelScope.launch { start() }
         if (!isLive) viewModelScope.launch { saveLoop() }
@@ -332,6 +370,7 @@ class PlayerViewModel @Inject constructor(
                 val title = episode?.let { "$seriesName – ${it.title}" } ?: route.title
                 watching(WatchItem(ContentType.SERIES, route.id, title, containerExtension = route.containerExtension))
                 playVod(StreamUrls.episode(base, c, route.id, route.containerExtension), ContentType.SERIES)
+                _state.update { it.copy(series = episode?.let { seriesName }, nextCode = nextEpisode?.let(Autoplay::code)) }
                 episode?.let { e -> episodeInfo(e).let { info -> _state.update { it.copy(vodInfo = info) } } }
                 episode?.let { searchOnline(SubtitleQuery.Episode(seriesName, it.season, it.number)) }
             }
@@ -558,6 +597,9 @@ class PlayerViewModel @Inject constructor(
             val next = failed?.let { liveSources?.fallback(playedStreamId, it) }
             if (next != null) return setSource(next)
             healthFailed = true
+        } else if (playbackStarted && (droppedLine(error) || (_state.value.reconnecting && refused(error)))) {
+            reconnect.next()?.let { return resumeAfter(it) }
+            return showError("De verbinding viel weg en kwam niet terug. Probeer het opnieuw, dan ga je verder waar je was.")
         }
         showError(
             when {
@@ -567,9 +609,9 @@ class PlayerViewModel @Inject constructor(
         )
     }
 
-    // Opnieuw verbinden (live)
+    // Opnieuw verbinden
 
-    private var reconnect = LiveReconnect()
+    private var reconnect = newReconnect()
     private var reconnectJob: Job? = null
     /** This live stream showed a picture: a later error is a drop, not a stream that never opened. */
     private var liveStarted = false
@@ -578,6 +620,22 @@ class PlayerViewModel @Inject constructor(
     private fun droppedLine(error: PlaybackException): Boolean =
         error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW ||
             (error.errorCode in 2000..2999 && !FailFastLoadErrorPolicy.isClientError(error.cause ?: error))
+
+    private fun newReconnect() = if (isLive) LiveReconnect() else LiveReconnect(LiveReconnect.VOD_DELAYS_MS)
+
+    /** After a drop the provider can still count the broken connection as in use and refuse the new one for a while. */
+    private fun refused(error: PlaybackException) = FailFastLoadErrorPolicy.isClientError(error.cause ?: error)
+
+    /** A film or episode: the player still knows the place, and whether it was paused. */
+    private fun resumeAfter(wait: Long) {
+        Log.i("Reconnect", "vod: try ${reconnect.attempt} in $wait ms")
+        _state.update { it.copy(reconnecting = true, buffering = true) }
+        reconnectJob?.cancel()
+        reconnectJob = viewModelScope.launch {
+            delay(wait)
+            player.prepare()
+        }
+    }
 
     private fun reconnectAfter(wait: Long, source: LiveSources.Source) {
         Log.i("Reconnect", "live ${playedStreamId}: try ${reconnect.attempt} in $wait ms")
@@ -595,7 +653,7 @@ class PlayerViewModel @Inject constructor(
         else -> "Kan dit niet afspelen (${error.errorCodeName})."
     }
 
-    private fun showError(message: String) = _state.update { it.copy(error = message, buffering = false) }
+    private fun showError(message: String) = _state.update { it.copy(error = message, buffering = false, reconnecting = false) }
 
     // Andere versie (live)
 
@@ -647,6 +705,8 @@ class PlayerViewModel @Inject constructor(
             if (ch == null || ch.streamId == liveStreamId) return playLive(liveStreamId, _state.value.title, version = playedStreamId)
             playLive(ch.streamId, ch.name)
         } else {
+            reconnectJob?.cancel()
+            reconnect = newReconnect()
             player.prepare()
             player.play()
         }
@@ -746,7 +806,6 @@ class PlayerViewModel @Inject constructor(
         seriesName = db.catalog().series(ep.seriesId)?.name ?: route.title.substringBefore(" – ").substringBefore(" · ")
         nextEpisode = Autoplay.next(episodes, route.id)
         seriesId = ep.seriesId
-        introEnd = runCatching { db.seriesIntro().end(ep.seriesId) }.getOrNull()
     }
 
     /** Any key on the remote: someone is watching. */
@@ -780,6 +839,10 @@ class PlayerViewModel @Inject constructor(
         }
         breakTimer?.tick(now, player.isPlaying)
         watchCounter.tick(now, player.isPlaying)
+        // Fast forward asks for up to five times the speed: a wait then is no hiccup.
+        if (_state.value.speed != null) meter.seeked()
+        meter.tick(now, player.isPlaying, player.playbackState == Player.STATE_BUFFERING || _state.value.reconnecting, player.isLoading, receivedBytes.get(), player.bufferedPosition)
+        if (!isLive) reconnect.tick(now, player.isPlaying)
         if (isLive && _state.value.catchup == null) {
             healthCounter.tick(now, player.isPlaying)
             reconnect.tick(now, player.isPlaying)
@@ -793,8 +856,9 @@ class PlayerViewModel @Inject constructor(
         }
         if (breakTick(now)) return
         if (route.kind == PlayerRoute.Kind.EPISODE) {
-            introTick(now)
             nextUpTick(now)
+            val nearEnd = nextEpisode != null && playbackStarted && Autoplay.nearEnd(player.currentPosition, player.duration.coerceAtLeast(0))
+            if (_state.value.nearEnd != nearEnd) _state.update { it.copy(nearEnd = nearEnd) }
             if (nextEpisode == null) thumbsTick(now)
         }
         if (route.kind == PlayerRoute.Kind.MOVIE) thumbsTick(now)
@@ -851,6 +915,7 @@ class PlayerViewModel @Inject constructor(
             asking = Autoplay.asksFirst(unattended + 1)
             // "Kijk je nog?" waits for a key, so it is a break of its own.
             if (asking) breakTimer?.taken()
+            normalSpeed()
             cardShownAt = now
             now
         }
@@ -876,16 +941,24 @@ class PlayerViewModel @Inject constructor(
     private fun startEpisode(e: EpisodeEntity) {
         val c = credentials ?: return
         val base = c.baseUrl ?: return
-        saveNow()
+        normalSpeed()
+        // On to the next one from the credits: this one is done, not "nog 3 min" in Verder kijken.
+        val length = player.duration.coerceAtLeast(0)
+        val done = playbackStarted && Autoplay.nearEnd(player.currentPosition, length)
+        if (done) {
+            logWatched()
+            profileId?.let { library.reportProgressDetached(it, vodType, vodId, length, length) }
+        } else saveNow()
+        qualityEnd()
         watching(WatchItem(ContentType.SERIES, e.episodeId, "$seriesName – ${e.title}", containerExtension = e.containerExtension))
         vodId = e.episodeId
+        reconnectJob?.cancel()
+        reconnect = newReconnect()
         playbackStarted = false
-        introLearner = IntroLearner()
-        introDone = false
         cardShownAt = null
         asking = false
         nextEpisode = Autoplay.next(episodes, e.episodeId)
-        _state.update { PlayerUiState(title = "$seriesName – ${e.title}") }
+        _state.update { PlayerUiState(title = "$seriesName – ${e.title}", series = seriesName, nextCode = nextEpisode?.let(Autoplay::code)) }
         // A track picked in the player was for that episode; the next one starts from the profile's languages.
         applyProfileTracks()
         viewModelScope.launch {
@@ -896,11 +969,26 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun seekBy(ms: Long) {
-        val from = player.currentPosition
-        val target = (from + ms).coerceAtLeast(0)
-        val to = if (player.duration > 0) target.coerceAtMost(player.duration) else target
-        if (route.kind == PlayerRoute.Kind.EPISODE) introLearner.seeked(from, to)
-        player.seekTo(to)
+        normalSpeed()
+        val target = (player.currentPosition + ms).coerceAtLeast(0)
+        player.seekTo(if (player.duration > 0) target.coerceAtMost(player.duration) else target)
+    }
+
+    // Vooruitspoelen met beeld
+
+    /** The bar's fast forward: 2x, 3x, 5x, normal. */
+    fun cycleSpeed() = setSpeed(FastForward.next(_state.value.speed))
+
+    fun normalSpeed() {
+        if (_state.value.speed != null) setSpeed(null)
+    }
+
+    private fun setSpeed(speed: Int?) {
+        // Without sound: it's noise at this speed, and sound the tv decodes itself (AC3) can't go faster at all.
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, speed != null).build()
+        player.setPlaybackSpeed(speed?.toFloat() ?: 1f)
+        if (speed != null) player.play()
+        _state.update { it.copy(speed = speed) }
     }
 
     // Instant replay (live)
@@ -942,38 +1030,7 @@ class PlayerViewModel @Inject constructor(
         return window.durationMs - player.currentPosition
     }
 
-    // Intro overslaan
-
     private var seriesId: Int? = null
-    private var introEnd: Long? = null
-    private var introLearner = IntroLearner()
-    /** Back on the card, or the jump was made: not offered again in this episode. */
-    private var introDone = false
-
-    private fun introTick(now: Long) {
-        introLearner.tick(now, player.isPlaying)?.let { end ->
-            introEnd = end
-            introDone = true
-            val id = seriesId ?: return@let
-            viewModelScope.launch { runCatching { db.seriesIntro().upsert(SeriesIntroEntity(id, end, System.currentTimeMillis())) } }
-        }
-        val offer = !introDone && playbackStarted && IntroLearner.offer(introEnd, player.currentPosition)
-        val to = if (offer) introEnd else null
-        if (_state.value.skipIntroTo != to) _state.update { it.copy(skipIntroTo = to) }
-    }
-
-    /** OK on the card. */
-    fun skipIntro() {
-        val to = introEnd ?: return
-        introDone = true
-        player.seekTo(to)
-        _state.update { it.copy(skipIntroTo = null) }
-    }
-
-    fun dismissIntro() {
-        introDone = true
-        _state.update { it.copy(skipIntroTo = null) }
-    }
 
     // Thumbs at the end credits
 
@@ -1097,10 +1154,20 @@ class PlayerViewModel @Inject constructor(
     private fun healthEnd() {
         healthId?.let { channelHealth.record(it, healthCounter.take(), stall.stalls, healthFailed) }
         delayEnd()
+        qualityEnd()
         healthId = null
         healthCounter = WatchCounter()
         stall = StallDetector()
         healthFailed = false
+    }
+
+    // Afspeelkwaliteit
+
+    /** What played until now goes into Instellingen → Kijken → Afspeelkwaliteit, and a new measurement starts. */
+    private fun qualityEnd() {
+        val format = player.videoFormat
+        meter.session(System.currentTimeMillis(), isLive, format?.height?.coerceAtLeast(0) ?: 0, format?.frameRate ?: 0f, quality.wired())?.let(quality::record)
+        meter = PlaybackMeter()
     }
 
     // Audio, subtitles and the clock
@@ -1253,6 +1320,7 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun togglePause() {
+        if (_state.value.speed != null) return normalSpeed()
         if (player.isPlaying) player.pause() else player.play()
     }
 

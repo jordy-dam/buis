@@ -73,7 +73,8 @@ raw JSON. Parse XMLTV in streaming fashion (XmlPullParser), never as a whole doc
     pop-up takes focus on its main choice, so one OK does it; that choice is a word, the others are round
     icon buttons beside it; Back is the "no/close" choice. When it goes, focus returns to where it was,
     and an OK that arrives just as it went by itself is dropped, not passed on. Pop-ups never cover the
-    player bar: they sit above it.
+    player bar: they sit above it. Reminders and bedtime too (`CornerTurn`): a player card that acts by
+    itself (sleep timer, countdown to the next episode, thumbs) goes first, a break or "Kijk je nog?" waits.
   - One surface for everything that floats (`PopupSurface`, slightly see-through): the player bar, its
     track lists and the pop-ups. Choices on it are one size (`ChoiceSize`), and focus on it is the light
     fill with dark text or icon, never a grey step.

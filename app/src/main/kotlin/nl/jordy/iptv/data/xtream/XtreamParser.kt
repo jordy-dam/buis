@@ -20,6 +20,7 @@ object XtreamParser {
             status = user?.str("status"),
             expiresAt = user?.long("exp_date"),
             maxConnections = user?.int("max_connections"),
+            activeConnections = user?.int("active_cons"),
             timezone = root.asObjectOrNull()?.obj("server_info")?.str("timezone"),
         )
     }
@@ -99,8 +100,11 @@ object XtreamParser {
             year = year(info, data.str("name").orEmpty()),
             containerExtension = data.str("container_extension"),
             tmdbId = tmdb(info) ?: tmdb(data),
+            releaseDate = (info.str("releasedate") ?: info.str("releaseDate") ?: info.str("release_date"))?.take(10)?.takeIf(isoDate::matches),
         )
     }
+
+    private val isoDate = Regex("""(19|20)\d{2}-\d{2}-\d{2}""")
 
     fun seriesInfo(seriesId: Int, root: JsonElement): SeriesInfo {
         val r = root.asObjectOrNull()

@@ -1,6 +1,7 @@
 package nl.jordy.iptv.data.xtream
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerializationException
@@ -71,7 +72,11 @@ class XtreamClient @Inject constructor(private val http: OkHttpClient) {
                     .firstOrNull { !it.toChar().isWhitespace() }
                 stream.reset()
                 if (first?.toChar() != '[') return@use
-                json.decodeToSequence<JsonElement>(stream, DecodeSequenceMode.ARRAY_WRAPPED).forEach { onItem(it) }
+                json.decodeToSequence<JsonElement>(stream, DecodeSequenceMode.ARRAY_WRAPPED).forEach {
+                    // An item that needs no work never suspends, so a cancelled sync would read on to the end.
+                    ensureActive()
+                    onItem(it)
+                }
             }
         }
 

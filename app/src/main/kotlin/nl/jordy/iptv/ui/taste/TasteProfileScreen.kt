@@ -1,5 +1,6 @@
 package nl.jordy.iptv.ui.taste
 
+import nl.jordy.iptv.ui.components.popupPanel
 import androidx.compose.foundation.background
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -154,7 +155,7 @@ private fun ResetDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
     val cancel = remember { FocusRequester() }
     Dialog(onDismissRequest = onDismiss) {
         Column(
-            Modifier.ignoreHeldKey().background(SurfaceColor, RoundedCornerShape(16.dp)).padding(32.dp).width(520.dp),
+            Modifier.ignoreHeldKey().popupPanel().padding(32.dp).width(520.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
             Text("Smaak wissen?", style = MaterialTheme.typography.headlineMedium)

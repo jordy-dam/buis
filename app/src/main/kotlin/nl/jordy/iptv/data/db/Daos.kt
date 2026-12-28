@@ -57,6 +57,8 @@ interface CatalogDao {
     @Query("SELECT * FROM live_channel WHERE streamId IN (:ids) GROUP BY streamId")
     suspend fun liveByIds(ids: List<Int>): List<LiveChannelEntity>
 
+    /** The latest films, for the speed test: the ones most likely to still be there. */
+    @Query("SELECT * FROM movie GROUP BY streamId ORDER BY addedAt DESC LIMIT :limit") suspend fun newestMovies(limit: Int): List<MovieEntity>
     @Query("SELECT * FROM movie WHERE streamId IN (:ids) GROUP BY streamId")
     suspend fun moviesByIds(ids: List<Int>): List<MovieEntity>
 
@@ -311,6 +313,8 @@ interface PlaybackDao {
     suspend fun markEpisodeWatched(profileId: Long, episodeId: Int, at: Long)
     @Query("SELECT episodeId FROM watched_episode WHERE profileId = :profileId")
     fun watchedEpisodes(profileId: Long): Flow<List<Int>>
+    @Query("SELECT * FROM watched_episode WHERE profileId = :profileId")
+    fun watchedEpisodeRows(profileId: Long): Flow<List<WatchedEpisodeEntity>>
     /**
      * Series whose every known episode is watched, and their other language versions (same title
      * and year, [SERIES_KEY]): the poster's check.
@@ -415,6 +419,7 @@ interface MovieInfoDao {
     @Upsert suspend fun upsert(item: MovieInfoEntity)
     @Upsert suspend fun upsertAll(items: List<MovieInfoEntity>)
     @Query("SELECT * FROM movie_info WHERE streamId = :streamId") suspend fun get(streamId: Int): MovieInfoEntity?
+    @Query("SELECT * FROM movie_info WHERE streamId IN (:ids)") suspend fun getAll(ids: List<Int>): List<MovieInfoEntity>
 
     /**
      * Films in the given countries without details yet (or whose last attempt failed before
@@ -615,12 +620,6 @@ interface ChannelHealthDao {
     @Query("DELETE FROM channel_swap WHERE fromStreamId = :from") suspend fun deleteSwap(from: Int)
     @Query("SELECT * FROM channel_swap") suspend fun swaps(): List<ChannelSwapEntity>
     @Query("SELECT * FROM channel_swap ORDER BY at DESC") fun observeSwaps(): Flow<List<ChannelSwapEntity>>
-}
-
-@Dao
-interface SeriesIntroDao {
-    @Upsert suspend fun upsert(item: SeriesIntroEntity)
-    @Query("SELECT endMs FROM series_intro WHERE seriesId = :seriesId") suspend fun end(seriesId: Int): Long?
 }
 
 /** A film as "Voor jou" weighs it: one row per [FILM_KEY], with its details from movie_info. */

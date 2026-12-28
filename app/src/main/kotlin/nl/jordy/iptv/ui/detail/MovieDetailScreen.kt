@@ -1,5 +1,6 @@
 package nl.jordy.iptv.ui.detail
 
+import nl.jordy.iptv.ui.components.popupPanel
 import nl.jordy.iptv.ui.components.IconButton
 import nl.jordy.iptv.ui.components.FavoriteButton
 import androidx.compose.material.icons.Icons
@@ -15,7 +16,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import nl.jordy.iptv.data.db.MovieVersionRow
 import nl.jordy.iptv.data.repo.MovieVersions
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -28,7 +28,6 @@ import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.Surface
 import nl.jordy.iptv.ui.components.Focus
 import nl.jordy.iptv.ui.theme.Brand
-import nl.jordy.iptv.ui.theme.SurfaceColor
 import nl.jordy.iptv.ui.theme.TextSecondary
 import androidx.compose.foundation.layout.Row
 import androidx.compose.runtime.Composable
@@ -186,7 +185,7 @@ private fun VersionDialog(versions: List<Version>, selected: Int, onPick: (Int) 
     val current = remember { FocusRequester() }
     Dialog(onDismissRequest = onDismiss) {
         Column(
-            Modifier.background(SurfaceColor, RoundedCornerShape(16.dp)).padding(24.dp).width(520.dp),
+            Modifier.popupPanel().padding(24.dp).width(520.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Text("Versie kiezen", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(start = 12.dp, bottom = 10.dp))

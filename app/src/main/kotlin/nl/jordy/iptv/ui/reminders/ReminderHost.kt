@@ -1,5 +1,6 @@
 package nl.jordy.iptv.ui.reminders
 
+import nl.jordy.iptv.ui.components.CornerTurn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.animation.core.Animatable
@@ -150,7 +151,7 @@ fun ReminderHost(active: Boolean, onWatch: (PlayerRoute) -> Unit, vm: ReminderVi
     Dialog(onDismissRequest = { vm.dismiss(FollowMatches.Outcome.REFUSED) }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         (LocalView.current.parent as? DialogWindowProvider)?.window?.setDimAmount(0f)
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomEnd) {
-        CornerFade()
+        if (CornerTurn.barLift == 0.dp) CornerFade() // the player bar brings its own
         val minutes = ((m.start - System.currentTimeMillis() / 1000 + 59) / 60).coerceAtLeast(1)
         val at = clock.format(Instant.ofEpochSecond(m.start))
         CornerCard(
@@ -161,7 +162,7 @@ fun ReminderHost(active: Boolean, onWatch: (PlayerRoute) -> Unit, vm: ReminderVi
             },
             title = m.title,
             subtitle = m.channelName,
-            modifier = Modifier.padding(SafeArea).ignoreHeldKey().onPreviewKeyEvent { touched++; false },
+            modifier = Modifier.padding(start = SafeArea, end = SafeArea, top = SafeArea, bottom = maxOf(SafeArea, CornerTurn.barLift + 16.dp)).ignoreHeldKey().onPreviewKeyEvent { touched++; false },
         ) {
             // OK watches; the X (or Back) says no and stays where you are, also during the countdown.
             // Following itself is changed in Instellingen.

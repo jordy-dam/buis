@@ -1,0 +1,118 @@
+package nl.jordy.iptv.data.repo
+
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import nl.jordy.iptv.data.db.AppDatabase
+import nl.jordy.iptv.data.db.MovieEntity
+import java.text.Normalizer
+import javax.inject.Inject
+
+/**
+ * Films that belong together (The Matrix, Reloaded, Revolutions) in order of release. The provider
+ * names no film series, so they are recognised by their titles, and where a title alone says too
+ * little ("Love" and "Love Actually") by a shared actor or director.
+ */
+object FilmSeries {
+    /** [released]: "2003-05-15", or just the year. [people]: null while the film's details are unknown. */
+    data class Film(val title: String, val released: String? = null, val people: Set<String>? = null)
+
+    /** The indexes of [films] in their new order: a series sits where its first film was, the rest stays. */
+    fun order(films: List<Film>): List<Int> {
+        val groups = groups(films, loose = false).associateBy { it.min() }
+        val grouped = groups.values.flatten().toSet()
+        return films.indices.flatMap { i -> groups[i]?.let { sorted(it, films) } ?: if (i in grouped) emptyList() else listOf(i) }
+    }
+
+    /** The films whose release date (or cast, to tell whether they belong) has to be looked up first. */
+    fun incomplete(films: List<Film>): List<Int> {
+        val sure = groups(films, loose = false).flatten().filter { !isFull(films[it].released) }
+        val maybe = groups(films, loose = true).flatten().filter { films[it].people == null }
+        return (sure + maybe).distinct().sorted()
+    }
+
+    private fun isFull(date: String?) = date != null && date.length >= 10
+
+    private fun sorted(group: List<Int>, films: List<Film>): List<Int> {
+        val parts = group.associateWith { Taste.part(films[it].title, null) }
+        fun number(i: Int) = parts[i]?.second ?: 1
+        return when {
+            group.all { isFull(films[it].released) } -> group.sortedWith(compareBy({ films[it].released }, ::number))
+            // Two parts of one year (Matrix 2 and 3): the part number decides, else they stay as they were.
+            group.all { films[it].released != null } -> group.sortedWith(compareBy({ films[it].released!!.take(4) }, ::number))
+            parts.values.map { it?.first }.distinct().size == 1 && parts.values.distinct().size == group.size -> group.sortedBy(::number)
+            else -> group
+        }
+    }
+
+    private fun groups(films: List<Film>, loose: Boolean): List<List<Int>> {
+        val words = films.map { words(it.title) }
+        val root = IntArray(films.size) { it }
+        fun find(i: Int): Int = if (root[i] == i) i else find(root[i]).also { root[i] = it }
+        for (a in films.indices) for (b in a + 1 until films.size) {
+            if (related(films[a], words[a], films[b], words[b], loose)) root[maxOf(find(a), find(b))] = minOf(find(a), find(b))
+        }
+        return films.indices.groupBy(::find).values.filter { it.size > 1 }
+    }
+
+    private fun related(a: Film, aw: List<String>, b: Film, bw: List<String>, loose: Boolean): Boolean {
+        val shared = aw.zip(bw).takeWhile { (x, y) -> x == y }.map { it.first }
+        if (shared.isEmpty()) return false
+        // "Harry Potter and…", "Mission: Impossible…": two telling words in common.
+        if (shared.size >= 2) return true
+        val pa = Taste.part(a.title, null)
+        val pb = Taste.part(b.title, null)
+        // "Scream 2" and "Scream 3".
+        if (pa != null && pb != null && pa.second != pb.second && pa.first == pb.first) return true
+        // "Matrix" and "Matrix Reloaded": one word, so only with someone in common.
+        if (shared.size < minOf(aw.size, bw.size) || shared.joinToString("").length < MIN_BASE) return false
+        val ap = a.people ?: return loose
+        val bp = b.people ?: return loose
+        return ap.any { it in bp }
+    }
+
+    /**
+     * The telling words, without accents, labels in brackets, numbers and filler: "The Matrix [DTS]" →
+     * [matrix], and "2 Fast 2 Furious" and "The Fast and the Furious" are both [fast, furious].
+     */
+    private fun words(title: String): List<String> =
+        Normalizer.normalize(Taste.displayTitle(title).lowercase(), Normalizer.Form.NFD)
+            .replace(Regex("\\p{M}+|\\[[^\\]]*]"), "")
+            .split(Regex("[^\\p{L}\\p{N}]+")).filter { it.isNotEmpty() && it !in FILLER && !it.first().isDigit() }
+
+    private const val MIN_BASE = 4
+    private val FILLER = setOf("the", "a", "an", "de", "het", "een", "of", "and", "en", "van", "in", "on", "op", "to", "te", "for", "voor", "with", "met", "how", "hoe", "is", "i", "my", "mijn", "you", "je")
+}
+
+/** Puts lists of films in [FilmSeries.order], with the dates the device knows or asks the provider for. */
+class FilmSeriesOrder @Inject constructor(private val db: AppDatabase, private val library: LibraryRepository) {
+    suspend fun movies(list: List<MovieEntity>, fetch: Boolean) = order(list, fetch, { it.streamId }, { it.name }, { it.year })
+
+    /** [fetch]: look up what is missing, only for films that look like part of a series; it is kept afterwards. */
+    suspend fun <T> order(list: List<T>, fetch: Boolean, id: (T) -> Int, title: (T) -> String, year: (T) -> Int?): List<T> {
+        if (list.size < 2) return list
+        val stored = db.movieInfo().getAll(list.map(id)).associateBy { it.streamId }
+        val films = list.mapTo(ArrayList()) { item ->
+            val info = stored[id(item)]?.takeIf { !it.failed }
+            FilmSeries.Film(title(item), info?.releaseDate ?: (year(item) ?: yearInTitle.find(title(item))?.groupValues?.get(1))?.toString(), info?.let { people(it.cast, it.director) })
+        }
+        if (fetch) coroutineScope {
+            val gate = Semaphore(PARALLEL)
+            FilmSeries.incomplete(films).take(MAX_FETCH).map { i -> async { i to gate.withPermit { library.movieInfo(id(list[i])) } } }.awaitAll()
+        }.forEach { (i, info) ->
+            if (info != null) films[i] = films[i].copy(released = info.releaseDate ?: info.year?.toString() ?: films[i].released, people = people(info.cast, info.director))
+        }
+        return FilmSeries.order(films).map { list[it] }
+    }
+
+    private fun people(cast: String?, director: String?) = (Taste.names(cast) + Taste.names(director)).mapTo(HashSet()) { it.lowercase() }
+
+    private companion object {
+        /** "Outcome - 2026", "Cape Fear (2026)". */
+        val yearInTitle = Regex("""[-(]\s*((?:19|20)\d{2})\)?\s*$""")
+        const val PARALLEL = 3
+        const val MAX_FETCH = 30
+    }
+}

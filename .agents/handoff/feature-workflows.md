@@ -1,7 +1,7 @@
 # Handoff — feature work
 
 ---
-session_date: 2026-12-10
+session_date: 2026-12-28
 tool: Claude Code
 session_focus: Bioscoopmodus (Home Assistant) merged to main, pushed, and on the living-room tv. Earlier: handoff brought up to date with main at c19418f (2026-12-01).
 ---
@@ -14,6 +14,25 @@ moving, find it with `adb mdns services` or a scan of port 5555). The bedroom ru
 (private). main is pushed and equals origin/main (30b6e50, 2026-12-10). Decisions: `.agents/decisions/`.
 
 ## State
+**2026-12-28, branch `feature/speler-en-kijkcomfort`, committed but not pushed or merged, the 18:11 release build (schema 36) is on all three tvs since 28 Dec 19:35:** player along the edges, fast
+forward 2×/3×/5× instead of the intro jump, next episode from 90 %, one "Verder kijken" tile per series with the next
+episode, larger film buffer plus Afspeelkwaliteit (logcat `BUIS-quality`), Kijkmodus off by default and only in the dark,
+widening posters on Home and in the Films/Series grids (`GridPosterTile`, panel over the neighbours, a missing plot is
+fetched once), Home in three rows that fit one screen (Verder kijken, Nu op tv, Voor jou; Back returns to the opened tile), all dialogs on `popupPanel()`, Favorieten under Home in the rail, clear button in Zoeken, films and episodes resume by themselves after a dropped connection (`LiveReconnect.VOD_DELAYS_MS`, five tries, then "Opnieuw proberen"), subtitle size and font in the player's subtitle list (`SubtitleStyleStore`, per tv), Dutch and English first in the language lists. 403 tests green, checked on the emulator, release APK built.
+Also in that build: widening posters in Zoeken and Favorieten too (`PosterTexts`, shared with Films/Series),
+and Instellingen → Volgen has one row "Waar je op wacht" that opens the list (`WaitListDialog`, OK removes) instead of a row per title. Film series in order of release in Zoeken and Favorieten (`FilmSeries`, schema 36).
+**2026-12-28, on all three tvs (release; Yasper's 19:51, living room and bedroom 19:58, those two not opened yet):** the background catalog sync gives way to playback (`whenNothingPlays` in
+`CatalogRefresh`): starts after 20 s without a player, stops when one opens, starts over when it closes. 418 tests green. Why: a film opened there during the 5-minute
+full sync (every app install causes one) kept loading. Measured there otherwise: wifi ~150 Mbit/s, an episode needed 6 and got 63 Mbit/s without a stall. Cause not proven:
+the wifi also dropped twice at 19:40 (that switches wireless debugging off), and the provider once reported every connection in use while nothing played. Yasper has their own account there, so that was most
+likely the count lagging behind the tv's own last stream; a minute and a half later the speed test ran: 94 Mbit/s over wifi.
+**In that build too:** Instellingen → Kijken → "Snelheid testen" (`SpeedTest`, `SpeedTestRow`): downloads a recent film from the
+provider for 10 s and shows Mbit/s; refuses when `active_cons` has reached `max_connections`, stops when you leave the section. Checked on the emulator.
+**Newest, 80806e6, release on all three tvs since 2026-12-28 20:19 (not opened there yet):** reminders and bedtime sit above the player bar and never share the corner with a player card (`CornerTurn`).
+421 tests green; on the emulator bedtime above the bar and bedtime after the sleep timer were seen, a reminder over a player card was not.
+Started without a crash on the bedroom tv and Yasper's; not opened in the living room (NLZIET was playing). Next: an evening on Yasper's Chromecast and read Afspeelkwaliteit there. Known: many quick
+Right presses in one burst on the progress line move less than expected (older behaviour); a held key is untested.
+
 **2026-12-26:** on main: the pause/music fix, the led strip
 fix, series artwork via TMDB, and `feature/kijkt-nu-ha` merged in (`sensor.buis_<tv name>` in Home Assistant). Release
 on all three tvs at 14:22, Yasper's Chromecast HD too (first login to do). Jordy confirmed

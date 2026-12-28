@@ -1,5 +1,7 @@
 package nl.jordy.iptv.ui.reminders
 
+import androidx.compose.ui.unit.dp
+import nl.jordy.iptv.ui.components.CornerTurn
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
@@ -89,11 +91,11 @@ fun BedtimeHost(active: Boolean, vm: BedtimeViewModel = hiltViewModel()) {
     Dialog(onDismissRequest = vm::dismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         (LocalView.current.parent as? DialogWindowProvider)?.window?.setDimAmount(0f)
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomEnd) {
-            CornerFade()
+            if (CornerTurn.barLift == 0.dp) CornerFade() // the player bar brings its own
             CornerCard(
                 label = "Het is $t · Bedtijd",
                 title = "Doorkijken of lekker naar bed?",
-                modifier = Modifier.padding(SafeArea).ignoreHeldKey(),
+                modifier = Modifier.padding(start = SafeArea, end = SafeArea, top = SafeArea, bottom = maxOf(SafeArea, CornerTurn.barLift + 16.dp)).ignoreHeldKey(),
             ) {
                 PrimaryButton("Doorkijken", vm::dismiss, Modifier.focusRequester(stay), large = true)
                 // Like every card: the main choice a word, the other a round icon. Off, as in "BUIS uit".

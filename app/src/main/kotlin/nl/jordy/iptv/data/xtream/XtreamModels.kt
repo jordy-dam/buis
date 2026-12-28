@@ -8,6 +8,8 @@ data class Account(
     /** Epoch seconds, null when the subscription has no expiry. */
     val expiresAt: Long?,
     val maxConnections: Int?,
+    /** Streams running on the subscription right now, on any device. */
+    val activeConnections: Int? = null,
     /** The panel's time zone ("Europe/Amsterdam"): timeshift URLs take their start time in it. */
     val timezone: String? = null,
 )
@@ -63,6 +65,8 @@ data class MovieInfo(
     val year: Int?,
     val containerExtension: String?,
     val tmdbId: Int? = null,
+    /** "2003-05-15"; null when the provider sends none, or something else. */
+    val releaseDate: String? = null,
 )
 
 data class Episode(
