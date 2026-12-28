@@ -57,12 +57,15 @@ fun AppNavHost(start: Any) {
     val bedtimeDue = bedtime.due.collectAsStateWithLifecycle().value != null
     var bedtimeOnScreen by remember { mutableStateOf(false) }
     if (!bedtimeDue) bedtimeOnScreen = false else if (!reminderUp) bedtimeOnScreen = true
-    ReminderHost(watching && !bedtimeOnScreen, vm = reminders, onWatch = { route ->
+    // In the player its own cards and bar count too.
+    val turn = watching && !nl.jordy.iptv.ui.components.CornerTurn.playerFirst
+    androidx.compose.runtime.SideEffect { nl.jordy.iptv.ui.components.CornerTurn.appCardUp = turn && (reminderUp || bedtimeOnScreen) }
+    ReminderHost(turn && !bedtimeOnScreen, vm = reminders, onWatch = { route ->
         // From another channel or a film: the reminder's channel replaces it, Back still leads home.
         if (nav.currentDestination?.hasRoute<PlayerRoute>() == true) nav.popBackStack()
         nav.navigate(route)
     })
-    BedtimeHost(watching && bedtimeOnScreen, vm = bedtime)
+    BedtimeHost(turn && bedtimeOnScreen, vm = bedtime)
     // A film that arrived can wait: not over the player, and after any reminder or bedtime card.
     nl.jordy.iptv.ui.reminders.WaitHost(
         watching && dest?.hasRoute<PlayerRoute>() != true && !reminderUp && !bedtimeOnScreen,

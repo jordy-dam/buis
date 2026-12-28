@@ -1,5 +1,7 @@
 package nl.jordy.iptv.ui.player
 
+import nl.jordy.iptv.ui.components.CornerTurn
+import androidx.compose.runtime.SideEffect
 import androidx.media3.ui.CaptionStyleCompat
 import android.view.accessibility.CaptioningManager
 import android.graphics.Typeface
@@ -266,7 +268,7 @@ fun PlayerScreen(onExit: () -> Unit, vm: PlayerViewModel = hiltViewModel()) {
     }
     // A pop-up asks with buttons: while it shows its main choice has focus (one OK = that choice,
     // Back = no), and when it goes, focus goes back to the picture. The sleep timer wins: it stops playback.
-    val card = when {
+    val ownCard = when {
         state.error != null -> null
         state.sleepSecondsLeft != null -> Card.SLEEP
         state.breakSecondsLeft != null -> Card.BREAK
@@ -274,6 +276,9 @@ fun PlayerScreen(onExit: () -> Unit, vm: PlayerViewModel = hiltViewModel()) {
         state.thumbsSecondsLeft != null -> Card.THUMBS
         else -> null
     }
+    // A reminder or bedtime takes the corner from a card that can wait; that one comes back after it.
+    val first = ownCard?.goesFirst(nextCounts = state.nextUp?.secondsLeft != null) == true
+    val card = ownCard.takeIf { first || !CornerTurn.appCardUp }
     val cardFocus = remember { FocusRequester() }
     var hadCard by remember { mutableStateOf(false) }
     // When a pop-up goes by itself (the countdown ran out) just as OK is pressed, that OK was meant
@@ -511,6 +516,8 @@ fun PlayerScreen(onExit: () -> Unit, vm: PlayerViewModel = hiltViewModel()) {
         // The channel list stands on its own: the bar would peek out beside it.
         val barShows = overlayVisible && state.error == null && panel != Panel.CHANNELS
         val lift = with(density) { if (barShows) barHeight.toDp() else 0.dp }
+        SideEffect { CornerTurn.player(vm, first, lift) }
+        DisposableEffect(vm) { onDispose { CornerTurn.playerGone(vm) } }
         val subtitleStyle by vm.subtitleStyle.collectAsStateWithLifecycle()
         Subtitles(vm.player, subtitleStyle, lift, Modifier.fillMaxSize())
 
@@ -616,7 +623,7 @@ fun PlayerScreen(onExit: () -> Unit, vm: PlayerViewModel = hiltViewModel()) {
             delay(HINT_MS)
             hint = false
         }
-        if (hint && card == null && !barShows && state.error == null) Row(
+        if (hint && card == null && !CornerTurn.appCardUp && !barShows && state.error == null) Row(
             Modifier.align(Alignment.BottomEnd).padding(SafeArea).background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(20.dp)).padding(start = 8.dp, end = 16.dp, top = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -645,7 +652,14 @@ fun PlayerScreen(onExit: () -> Unit, vm: PlayerViewModel = hiltViewModel()) {
     }
 }
 
-private enum class Card { SLEEP, BREAK, NEXT, THUMBS }
+internal enum class Card { SLEEP, BREAK, NEXT, THUMBS }
+
+/** Acts by itself within a minute, so it can't wait behind a reminder. A break lasts minutes and "Kijk je nog?" has no clock. */
+internal fun Card.goesFirst(nextCounts: Boolean) = when (this) {
+    Card.SLEEP, Card.THUMBS -> true
+    Card.NEXT -> nextCounts
+    Card.BREAK -> false
+}
 
 private enum class Panel { INFO, CHANNELS }
 
