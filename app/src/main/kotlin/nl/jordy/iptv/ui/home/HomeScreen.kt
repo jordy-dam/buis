@@ -287,7 +287,7 @@ internal fun <T> alternate(a: List<T>, b: List<T>): List<T> =
 
 /**
  * The watching profile's start screen, only what's personal, in three rows that fit one screen: where
- * they left off, on tv (what they follow, then their guides' channels), films and series for them.
+ * they left off, on tv (what they follow and comes later, then a few of what's on now), films and series for them.
  * Browsing (Nieuw too) is at Films.
  */
 @OptIn(ExperimentalComposeUiApi::class, ExperimentalFoundationApi::class)
@@ -324,17 +324,19 @@ fun HomeScreen(onPlay: (PlayerRoute) -> Unit, onOpenMovie: (Int) -> Unit, onOpen
         )
     }
     // A channel in two guides shows once; zapping goes through the first.
-    val channels = s.guides.flatMap { g -> g.channels.map { g to it } }.distinctBy { it.second.streamId }
+    val guideChannels = s.guides.flatMap { g -> g.channels.map { g to it } }.distinctBy { it.second.streamId }
         // A followed programme on one of them: that channel first, instead of the programme twice.
         .let { all -> followed.first.map { it.streamId }.let { on -> all.sortedBy { it.second.streamId !in on } } }
-    val onAir = followed.first.filter { m -> channels.none { it.second.streamId == m.streamId } }
+    // Only a few of what's on now, what they follow first: the whole list is at Live TV and Favorieten.
+    val onAir = followed.first.filter { m -> guideChannels.none { it.second.streamId == m.streamId } }.take(ON_NOW)
+    val channels = guideChannels.take(ON_NOW - onAir.size)
     var hasFocus by remember { mutableStateOf(false) }
     val onTv = onAir.isNotEmpty() || channels.isNotEmpty() || later.isNotEmpty()
     val firstRow = if (onTv) "tv" else if (s.continueWatching.isNotEmpty()) "continue" else "foryou"
     // The tile under focus shows large above the rows; before anything has focus, the first one there is.
     val spotlight = LocalSpotlight.current
     val start: Pair<String, suspend () -> Spotlight>? = s.continueWatching.firstOrNull()?.let { c -> c.key to suspend { vm.spotlight(c) } }
-        ?: onAir.firstOrNull()?.let { m -> "follow/${m.key}" to suspend { vm.spotlight(m) } }
+        ?: (later.firstOrNull() ?: onAir.firstOrNull())?.let { m -> "follow/${m.key}" to suspend { vm.spotlight(m) } }
         ?: channels.firstOrNull()?.second?.let { c -> "channel/${c.streamId}" to suspend { vm.spotlight(c.streamId, NameParser.parse(c.name).title, c.logoUrl) } }
     LaunchedEffect(start?.first) { if (!hasFocus) start?.let { (key, load) -> spotlight.show(key, load) } }
     // The row under focus always sits right below the text, its header included; sideways rows keep the tv's own way.
@@ -360,14 +362,20 @@ fun HomeScreen(onPlay: (PlayerRoute) -> Unit, onOpenMovie: (Int) -> Unit, onOpen
         }
         if (onTv) {
             item(key = "tv") { CompositionLocalProvider(LocalBringIntoViewSpec provides sideways) {
+                val nowGap = if (later.isEmpty()) 0.dp else 20.dp
                 // One row for all of tv; each part's header stands above its first card and moves along with it.
-                StartingRow(onAir.firstOrNull()?.key ?: channels.firstOrNull()?.second?.streamId ?: later.first().key, gap = 16.dp, align = Alignment.Bottom) {
+                StartingRow(later.firstOrNull()?.key ?: onAir.firstOrNull()?.key ?: channels.first().second.streamId, gap = 16.dp, align = Alignment.Bottom) {
+                    items(later, key = { "follow/${it.key}" }) { m ->
+                        Headed("Binnenkort".takeIf { m == later.first() }) { followedCard(m, onAir.isEmpty() && channels.isEmpty() && m == later.last()) }
+                    }
                     items(onAir, key = { "follow/${it.key}" }) { m ->
-                        Headed("Nu op tv".takeIf { m == onAir.first() }) { followedCard(m, channels.isEmpty() && later.isEmpty() && m == onAir.last()) }
+                        val first = m == onAir.first()
+                        Headed("Nu op tv".takeIf { first }, Modifier.padding(start = if (first) nowGap else 0.dp)) { followedCard(m, channels.isEmpty() && m == onAir.last()) }
                     }
                     items(channels, key = { "channel/${it.second.streamId}" }) { (guide, c) ->
                         val now = rememberNowAndNext(c.streamId, vm::nowAndNext).first
-                        Headed("Nu op tv".takeIf { onAir.isEmpty() && c == channels.first().second }) { ChannelCard(
+                        val first = onAir.isEmpty() && c == channels.first().second
+                        Headed("Nu op tv".takeIf { first }, Modifier.padding(start = if (first) nowGap else 0.dp)) { ChannelCard(
                             name = NameParser.parse(c.name).title,
                             providerLogo = c.logoUrl,
                             line = now?.title,
@@ -378,13 +386,9 @@ fun HomeScreen(onPlay: (PlayerRoute) -> Unit, onOpenMovie: (Int) -> Unit, onOpen
                                 vm.focusMemory.opened("channel/${c.streamId}")
                                 onPlay(PlayerRoute(PlayerRoute.Kind.LIVE, c.streamId, c.name, categoryId = PlayerRoute.guideCategory(guide.id)))
                             },
-                            modifier = Modifier.lastInRow(later.isEmpty() && c == channels.last().second).returnsFrom(vm.focusMemory, "channel/${c.streamId}")
+                            modifier = Modifier.lastInRow(c == channels.last().second).returnsFrom(vm.focusMemory, "channel/${c.streamId}")
                                 .spot("channel/${c.streamId}", now?.imageUrl ?: ChannelLogos.of(NameParser.parse(c.name).title, c.logoUrl), 10.dp) { vm.spotlight(c.streamId, NameParser.parse(c.name).title, c.logoUrl) },
                         ) }
-                    }
-                    items(later, key = { "follow/${it.key}" }) { m ->
-                        val first = m == later.first()
-                        Headed("Binnenkort".takeIf { first }, Modifier.padding(start = if (first && (onAir.isNotEmpty() || channels.isNotEmpty())) 20.dp else 0.dp)) { followedCard(m, m == later.last()) }
                     }
                 }
             } }
@@ -449,6 +453,8 @@ fun HomeScreen(onPlay: (PlayerRoute) -> Unit, onOpenMovie: (Int) -> Unit, onOpen
 
 private val LEARN_FILMS = Spotlight("learn", "Leer mijn smaak", "Tien films, duim omhoog of omlaag", text = "Hoe meer je beoordeelt, hoe beter Voor jou bij je past.")
 private val LEARN_SERIES = LEARN_FILMS.copy(key = "learnseries", facts = "Tien series, duim omhoog of omlaag")
+/** So many cards at most under "Nu op tv". */
+private const val ON_NOW = 3
 /** A row's header plus the space above its tiles, and the list's own space on top. */
 private val ROW_HEADER = 42.dp
 

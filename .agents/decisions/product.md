@@ -402,3 +402,8 @@ Follow-up (same day, Jordy: "dan blijft tv bij mekaar"): no row of its own after
 **Decision:** supersedes "without sound" in the intro entry above. A tick, a deep "doe-doem" as the logo opens, a shimmer with the light: 2.4 s, made by `docs/brand/make-intro-sound.py`, so no samples and no licence. Follows the tv's media volume, stops when the intro is skipped or BUIS leaves the screen. No setting to turn it off.
 **Why:** Jordy: "kan er ook een kort geluidje bij, zoals de ta-dum van netflix?" Our own sound, not a copy: Netflix's is a trademark.
 **Revisit if:** it annoys in the evening; then a switch under Instellingen.
+
+## 2026-12-30 — Home: "Binnenkort" before "Nu op tv", three cards of now (BUIS Vibe)
+**Decision:** in the tv row "Binnenkort" (followed programmes still to come) stands first, "Nu op tv" behind it with three cards at most: followed programmes that are on first, then the guides' channels.
+**Why:** Jordy: what he follows matters more than his channel list, and the full list made the row too long. Replaces the order of the "Nu op tv" entry above.
+**Costs:** the other guide channels are at Live TV and Favorieten only; zapping from a card still goes through the whole guide.
