@@ -14,6 +14,9 @@ moving, find it with `adb mdns services` or a scan of port 5555). The bedroom ru
 (private). main is pushed and equals origin/main (30b6e50, 2026-12-10). Decisions: `.agents/decisions/`.
 
 ## State
+**2026-12-29, branch `feature/alle-zenders`, not committed, on no tv yet:** Live TV opens on "Alle zenders" (`ChannelMerge`, `ChannelLineup`), "Per aanbieder" folded, pinning removed everywhere; and Films and Series are one grid each (`VodCatalog`, `VodViewModel`, `VodBrowser`) with the service as label and filter; series have a version choice on the detail screen. Checked on the emulator with a debug build. Next: Jordy tries it on a real tv; watch how fast Films opens there (20,000 rows in memory). Open: is Stingray Classica the same channel as Stingray Lite?
+**2026-12-29, branch `feature/alle-zenders` (uncommitted), release on the living-room (23:04) and bedroom tv (same evening; schema 36, not opened on either yet); Yasper's waits for Jordy's word:** channels, films and series once each instead of per service, bigger posters, Home order Nu op tv / Verder kijken / Voor jou, theme lists always shown. To check there: speed of Films (20,000+ rows in memory).
+
 **2026-12-28, branch `feature/speler-en-kijkcomfort`, merged to main, the 18:11 release build (schema 36) is on all three tvs since 28 Dec 19:35:** player along the edges, fast
 forward 2×/3×/5× instead of the intro jump, next episode from 90 %, one "Verder kijken" tile per series with the next
 episode, larger film buffer plus Afspeelkwaliteit (logcat `BUIS-quality`), Kijkmodus off by default and only in the dark,

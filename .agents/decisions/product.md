@@ -180,6 +180,7 @@ Follow-up (same day): the break length is a setting per profile, "Pauzeduur" (1 
 **Why:** Jordy liked the feel of a night-garage car photo (white car, red splatter, concrete, strip lights) and wanted it as a choice per profile without losing the current look.
 **Alternatives rejected:** Replacing the default palette (Jordy wanted to keep it); grunge textures or graffiti on screens (busy and less readable from the couch; can be looked at later); a red heart next to a red accent (two meanings for one colour).
 **Revisit if:** Garage needs more than colour (a concrete texture on the background, a different focus treatment), or a third look is wanted.
+Follow-up (2026-12-30, Vibe fork): Standaard is called Blauw, and Magenta, Amber and Groen join it: the standard look with another accent on a neutral dark. Accents are vivid, with dark words on the bright ones (`onBrand`): a tinted dark and darkened accents looked brown and mossy (Jordy, same day). Live, time left and progress wear the look's own colour (amber next to a green menu clashed; Garage keeps its gold); only the heart stays apart, red (`LookTest`). New looks go at the end of the enum; `Look.next()` sets the order in Instellingen.
 Follow-up (same day): in Garage the heart is gold, not white. The white heart disappeared in its own white badge on posters and on the light focus fill of the heart button. Each palette now has the heart's shade on the focus fill and the icon colour on a heart badge (Garage: dark gold, near-black). Gold is also live in Garage; the heart's shape keeps them apart (Jordy's pick).
 Follow-up (same evening): Garage gets the 911 photo behind the menu screens (the shell: Home, Live TV, Films, Series, Favorieten, Zoeken, Instellingen) at 30 %, fading into the background on the left like a film's backdrop. Not in the player and not on a film or series page, which keep their own picture. The photo is one 88 KB WebP (`res/drawable-nodpi/garage_backdrop.webp`, 1280 px); a palette may have a `backdrop`, Standaard has none. Revisit if: the photo fights the posters on Home from the couch (darker there, or none on Home).
 Follow-up (same evening): Garage's rail and its rows and cards (channel rows, Instellingen rows, Home cards) are see-through (rail 55 %, rows 70 %) so the 911 shows a little; focus still fills solid. A generated concrete texture over the background was tried and dropped (Jordy: not better).
@@ -299,7 +300,9 @@ Follow-up (2026-12-20): the live bar shows the Live-vertraging the channel plays
 Jordy found Home too much scrolling. No tabs on top (a second menu next to the rail), but fewer rows: Verder kijken,
 Nu op tv (what the profile follows, then the channels of all own guides, each once) and Voor jou (films and series in
 turn, rating tiles at the end). The line under a row is gone; what's left to watch and why something is suggested are
-on the widened card.
+on the widened card. Order since 2026-12-29 (Jordy): Nu op tv, Verder kijken, Voor jou.
+2026-12-29: posters went from 92 to 124 dp wide at Jordy's request (Zoeken too; Favorieten went from 5 to 4 columns); "Voor jou" now sticks out below the screen and scrolls
+into view when you get there.
 
 ## 2026-12-28 — A film or episode resumes by itself after a dropped connection
 Five tries (1, 2, 4, 8, 15 s) from the same spot, with a message over the picture; then the error with "Opnieuw proberen", which also goes on where it stopped. Live already did this. Not retried when the provider refuses the stream.
@@ -312,3 +315,75 @@ Grootte (Klein, Normaal, Groot) and Lettertype (Standaard, Vet, Smal, Met schree
 **Alternatives rejected:** TMDB collections (exact, but an outside call and a key); fetching all film details again for the date (21,000 requests per tv).
 **Not:** the Films grids, which keep the provider's order (Top 100, newest first), and tv series.
 **Revisit if:** series with unrelated titles (James Bond) should group too; that needs TMDB.
+
+## 2026-12-29 — Live TV opens on "Alle zenders": every channel once, the provider is only a source
+**Decision:** Live TV's list starts with "Alle zenders", the profile's own guides and themes (Sport, Kids, Film en series, Muziek, Regionaal); the provider's categories sit below in "Per aanbieder", folded shut until OK opens it (Jordy, same day; he likes the themes as they are). A theme always shows, also next to an own guide with the same name: hiding it took ESPN and Ziggo Sport away unseen (2026-12-29). A channel shows once with its number of versions; OK plays its own version, or a steadier one when its own keeps hiccuping, and "Voortaan deze" still goes first. Up/Down zap through the list it was picked from. Versions are found by tidied name, then by guide id when the names don't contradict each other, then by `zender-regels.json` (`ChannelMerge`; `tools/zenders/voeg_samen.py` runs the same rules on a pulled database and prints the doubts).
+**Why:** Jordy: channels, not services; the same channel stood in up to eight categories. Measured on the NL catalog: 1721 rows, of which 181 channels. The rest are event slots and on-demand loops, which sit in categories of their own (packages are 60–100% real channels, the rest at most 11%).
+**Alternatives rejected:** merging on the guide id alone (the provider puts npo2.nl on NPO 2 EXTRA too); merging on the exact name only (54 channels left double); a fixed list of category names (breaks with the next provider).
+**Supersedes for Live TV:** opening on the provider's first category. Films and Series follow later in the same way.
+**Revisit if:** a real channel is missing from "Alle zenders" (its category fell under half), or a profile without a country wants the list (it has none now).
+
+## 2026-12-29 — Pinning categories is gone
+**Decision:** no more pinning in Live TV, Films and Series: long-press on a category does what OK does. The "Vastgezet" panel is gone; services stand A–Z again. What was pinned stays in the database, and pinned live categories keep their guide data.
+**Why:** Jordy. "Alle zenders", themes and own guides do its job in Live TV, and focus jumped to the first channel or film after pinning, so a second long press made a favourite by accident.
+**Supersedes:** pinning in "Guide per channel; the guide covers pinned categories and favourites" (2026-10-29); the guide part stays.
+
+## 2026-12-29 — Films and Series: every title once, the service is a label and a filter
+
+**Decision:** supersedes the category list on the left (2026-10-28) for Films and Series. One full-width grid of 5 columns (7 were too small, Jordy), newest first, with one row of chips on top: "Dienst: alle" (opens a list), length (films only), Alles, Top 100 / Nieuwe films, moods and genres. A poster carries its service; with a service picked, the number of versions. Services come from the category name (`VodCatalog`): "NETFLIX KIDS" is Netflix. Sports, concerts and shows (F1, UFC, darts…) are not films: they stay out of "Alles" and sit in the "Dienst" list under "Sport en shows". Lists from outside the profile's countries are there too, under "Andere talen en landen". Series get a version choice on the detail screen, matched on title (without the parts in brackets) and year; it opens on the version watched last.
+**Why:** Jordy wants to choose a film, not first guess which service has it.
+**How:** the whole list is worked out in memory from light rows (20,681 NL films, 7,814 NL series), refreshed at most once a minute while a sync or the film details write. Posters are read 42 at a time. Series have no date from the provider, but their ids go up as they come in, so a higher id counts as newer.
+**Labels:** the detail screen names every service of a title in the profile's countries; the poster names one. A title without a Dutch service takes it from the multi-language lists ("NETFLIX" Multi), and the "Dienst" filter follows the label.
+**Alternatives rejected:** sorting series on year (hides what was just added); a paged SQL query (label, versions and order don't fit in one, and every refresh would jump to the top).
+**Consequence:** a new season doesn't bring a series back to the top. Watch progress stays with the version it was watched in.
+
+## 2026-12-30 — Live TV looks like Films: channel cards, lists as filters, options on a long press (BUIS Vibe)
+**Decision:** what's on stands on top, the lists are chips, five channel cards a row. "Per aanbieder" is the last chip and opens the provider's own lists. OK plays; holding OK gives Kijken, Vanaf het begin (archive and a known start only), Gids van deze zender, Favoriet.
+**Why:** Jordy: the same way of working as Films and Series, and the options close to the channel instead of on top, past the filters.
+**Costs:** Right no longer opens the guide, a favourite takes one more step, and the list numbers are gone. A list changes on OK, not on focus.
+**Supersedes:** the category column and Right for the guide in Live TV; "Per aanbieder" that folds open.
+
+## 2026-12-30 — Channel cards show a picture of what's on, from the guide (BUIS Vibe)
+**Decision:** `epg_programme.imageUrl` (schema 37) keeps the `<icon>` that epgshare01 has for nearly every programme. They are upright (2:3): the channel card shows the upper part, logo small in the corner, and the background shows it as a poster on the right. Without one: the logo on its own strongest colour. Cards are as wide as a poster.
+**Why:** Jordy: "waarom geen still?"; the softened logo looked grey on the provider's beige logo plates.
+**Alternatives rejected:** a frame of the live stream: that takes the subscription's only connection.
+**Costs:** pictures load from the broadcasters' image hosts named in the guide.
+
+## 2026-12-30 — Clean channel logos in the app (BUIS Vibe)
+**Decision:** `ChannelLogos` + `assets/logos` (136 files, tv-logo/tv-logos, 240 px): colour logos without a background, for cards, guide and player; any other channel keeps the provider's. A dark corner behind the logo on a picture.
+**Why:** the provider's logos all sit on a beige plate.
+**Alternatives rejected:** plain white logos: NPO, RTL and NET 5 turn into solid blocks. Loading them from GitHub: slower and a dependency.
+**Costs:** no licence stated and they are trademarks: don't spread the app with them. A rebrand means replacing a file.
+
+## 2026-12-30 — Favorieten like Live TV, search ideas, calmer channel list (BUIS Vibe)
+**Decision:** (1) Favorieten: guides, Films and Series as chips, cards below, five in a row; "Tv-gids" chip opens the timeline; holding OK on a channel gives Kijken / Vanaf het begin / Verplaatsen (arrows, OK or Back when done) / Uit … halen; holding OK on a guide's chip renames or deletes it. (2) Zoeken before typing: earlier searches (per profile, on the device, only those something was opened from), people (liked ones first, then a fixed list, at least 3 films here) and years; one press gives the results with the first one focused, Back returns to the card. Kids profiles get no fixed names. (3) The player's channel list: name with the programme underneath, time left and a short bar at the end, no lines across.
+**Why:** Jordy: "favorieten aanpakken met dezelfde opzet", "slimmer maken waardoor je minder hoeft te klikken".
+**Alternatives rejected:** "popular searches": BUIS has no such data and shouldn't collect it.
+**Costs:** opening a guide's timeline from Favorieten takes a press on its own chip.
+
+Follow-up (same day): the ideas in Zoeken are text buttons, not picture cards: cut-off posters read as half titles, and the best rated film of a year is often an obscure one. Behind the screen lies the wide picture of a well-known film, another one every day; a person under focus shows a film of theirs.
+
+## 2026-12-30 — Own line icons in the rail, bigger avatar, eleven more faces (BUIS Vibe)
+**Decision:** `RailIcons.kt`: thin round lines, the open tab softly filled too; sliders instead of a gear for Instellingen. The avatar takes the full width of the closed rail (44 dp) and figures fill more of their circle everywhere. New faces at the end of the list (stored numbers keep their figure): Astronaut, Ninja, Alien, Spook, Superheld, Piraat, Schedel, Viking, Raket, Gamepad, Popcorn.
+**Why:** Jordy: "het profiel icoontje mag wat meer ruimte pakken en hebben we nog coolere icoontjes?"
+
+## 2026-12-30 — Home: "Nu op tv" is only what is on now (BUIS Vibe)
+**Decision:** Followed programmes that still have to start move to their own row "Binnenkort op tv", below Verder kijken and only when there are any. In "Nu op tv" a guide channel that shows a followed programme comes first, instead of the same programme twice.
+**Why:** Jordy: "ik volg bondgenoten, maar dat is later... nu op tv is nieuws van de dag". Replaces the order of 2026-12-29 for followed programmes.
+Follow-up (same day, Jordy: "dan blijft tv bij mekaar"): no row of its own after all; "Binnenkort" stands behind "Nu op tv" in the same row, with its own header above its first card.
+
+## 2026-12-30 — More room above the headers on Home (BUIS Vibe)
+**Decision:** 8 dp more above each row header (22 above, 12 below), so a header belongs to its own cards. The room comes from the top: all tabs and the rail start at 28 dp (5% of the height) instead of 48, so "Voor jou" still peeks in at the bottom.
+**Why:** Jordy: headers "vallen nu beetje weg, onduidelijk".
+
+## 2026-12-30 — Vivid profile colours (BUIS Vibe)
+**Decision:** the twelve avatar colours are as vivid as the looks (same hues, same order, so a stored colour keeps its hue). They do not follow the look: a profile stays recognisable by its colour.
+**Why:** Jordy: "de kleur van het profiel is ook mat".
+
+## 2026-12-30 — Profile figures from Game-icons.net (BUIS Vibe)
+**Decision:** 32 flat white figures (`GameIcons.kt`, CC BY 3.0, named under Instellingen → Abonnement) replace the eleven tough ones drawn earlier today; the twelve animals keep their numbers and stay for a friendlier (kids) profile. The picker shows the tough ones first, nine in a row.
+**Alternatives rejected:** Microsoft Fluent Emoji 3D (MIT): colourful but too sweet next to the line icons (Jordy: "zijn er ook stoerdere? flat icons?").
+
+## 2026-12-30 — Shiny BUIS logo (BUIS Vibe)
+**Decision:** same drawing, now chrome ring and letters with blue light (`docs/brand/shine.py`, run by `make-logo.sh`); icon, launcher banner, "Wie kijkt er?", login and Instellingen. It stays blue in every look. The flat one is kept as `docs/brand/buis-logo-classic.png`.
+**Why:** Jordy: "moeten we het buis logo nog wat pimpen? meer shiny?"
