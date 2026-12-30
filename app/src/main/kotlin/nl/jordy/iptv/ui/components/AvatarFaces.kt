@@ -5,6 +5,7 @@ import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathBuilder
+import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.unit.dp
 
@@ -14,13 +15,16 @@ import androidx.compose.ui.unit.dp
  * ignore the theme and look different per device.
  */
 object AvatarFaces {
-    /** Index 1..12 as stored in `profile.face`; 0 is the initial letter. New faces go at the end. */
+    /** Index 1..44 as stored in `profile.face`; 0 is the initial letter. New faces go at the end. */
     val all: List<Pair<String, ImageVector>> by lazy {
         listOf(
             "Kat" to cat, "Vos" to fox, "Robot" to robot, "Uil" to owl, "Monster" to monster,
             "Hond" to dog, "Beer" to bear, "Panda" to panda, "Konijn" to rabbit, "Pinguïn" to penguin, "Kikker" to frog, "Leeuw" to lion,
-        )
+        ) + GameIcons.map { (name, path) -> name to drawing(name, path) }
     }
+
+    /** As the picker shows them: the tough ones first, then the friendly animals, the letter last. */
+    val pickOrder: List<Int> by lazy { (13..all.size) + (1..12) + 0 }
 
     fun get(face: Int): ImageVector? = all.getOrNull(face - 1)?.second
     fun name(face: Int): String = all.getOrNull(face - 1)?.first ?: "Letter"
@@ -236,4 +240,13 @@ object AvatarFaces {
             poly(10.9f, 13.8f, 13.1f, 13.8f, 12f, 15.2f) // nose
         }
     }
+
+    /** A figure of [GameIcons], which fills its grid to the edge: some room around it, or it touches the circle. */
+    private fun drawing(name: String, path: String) = ImageVector.Builder(name, 24.dp, 24.dp, GRID, GRID).apply {
+        addGroup(translationX = (GRID - 512f) / 2, translationY = (GRID - 512f) / 2)
+        addPath(addPathNodes(path), fill = SolidColor(Color.White))
+        clearGroup()
+    }.build()
+
+    private const val GRID = 590f
 }

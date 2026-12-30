@@ -164,7 +164,7 @@ class ProfileRepository @Inject constructor(
 
     companion object {
         const val MAX_PROFILES = 8
-        const val FACES = 12
+        const val FACES = 44
         const val COLOURS = 12
 
         /** A new profile's look: the first drawn face and colour nobody uses yet, so faces stay apart. */

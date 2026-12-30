@@ -42,6 +42,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -230,8 +231,8 @@ fun ProfileEditScreen(onDone: () -> Unit, vm: ProfileEditViewModel = hiltViewMod
         val close = { pick = null; back = p }
         when (p) {
             // Faces and colours show the whole avatar, so you pick the combination you'll see.
-            Pick.FACE -> PickDialog(p, (0..ProfileRepository.FACES).toList(), f.face, { AvatarFaces.name(it) }, { vm.setFace(it); close() }, close) { i ->
-                AvatarCircle(f.name, f.avatar, OPTION, face = i)
+            Pick.FACE -> PickDialog(p, AvatarFaces.pickOrder, f.face, { AvatarFaces.name(it) }, { vm.setFace(it); close() }, close, perRow = 9, size = FACE_OPTION, gap = 18.dp) { i ->
+                AvatarCircle(f.name, f.avatar, FACE_OPTION, face = i)
             }
             Pick.COLOUR -> PickDialog(p, AvatarColors.indices.toList(), f.avatar, { "" }, { vm.setAvatar(it); close() }, close, perRow = 6) { i ->
                 AvatarCircle(f.name, i, OPTION, face = f.face)
@@ -262,6 +263,8 @@ fun ProfileEditScreen(onDone: () -> Unit, vm: ProfileEditViewModel = hiltViewMod
 /** The size of the look buttons in the name row, and of the choices in their pop-ups. */
 private val LOOK = 48.dp
 private val OPTION = 80.dp
+/** Five rows of nine: all of them on one screen. */
+private val FACE_OPTION = 62.dp
 
 /** A gadget on a plain disc, or "Geen" for none: the button and the pop-up's choices. */
 @Composable
@@ -312,6 +315,8 @@ private fun PickDialog(
     onPick: (Int) -> Unit,
     onDismiss: () -> Unit,
     perRow: Int = 7,
+    size: Dp = OPTION,
+    gap: Dp = 24.dp,
     option: @Composable (Int) -> Unit,
 ) {
     val start = remember { FocusRequester() }
@@ -322,14 +327,14 @@ private fun PickDialog(
                 Text(pick.title, style = MaterialTheme.typography.headlineMedium)
                 FlowRow(
                     Modifier.focusGroup(),
-                    horizontalArrangement = Arrangement.spacedBy(24.dp),
-                    verticalArrangement = Arrangement.spacedBy(24.dp),
+                    horizontalArrangement = Arrangement.spacedBy(gap),
+                    verticalArrangement = Arrangement.spacedBy(gap),
                     maxItemsInEachRow = perRow,
                 ) {
                     options.forEach { i ->
                         Ring(
                             { onPick(i) },
-                            Modifier.size(OPTION)
+                            Modifier.size(size)
                                 .then(if (i == current) Modifier.focusRequester(start) else Modifier)
                                 .onFocusChanged { if (it.isFocused) focused = i },
                             selected = i == current,

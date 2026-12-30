@@ -27,7 +27,6 @@ import androidx.tv.material3.Text
 import nl.jordy.iptv.ui.theme.Background
 import nl.jordy.iptv.ui.theme.SurfaceRaised
 import nl.jordy.iptv.ui.theme.TextPrimary
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.getValue
@@ -35,24 +34,27 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.tv.material3.Icon
 import nl.jordy.iptv.ui.theme.TextSecondary
 
 /**
- * The built-in avatars: muted colours that stay calm next to the one accent. A profile stores the
+ * The built-in avatars, as vivid as the looks' accents (muted ones looked dull next to them), each dark enough for a white figure. A profile stores the
  * index; an out-of-range index (fewer colours in a later version) wraps around.
  */
 val AvatarColors = listOf(
-    Color(0xFF3F7CAC), Color(0xFFB5534B), Color(0xFF4E8F5A), Color(0xFF8A62A8),
-    Color(0xFFC08A2E), Color(0xFF2E8C8C), Color(0xFFB0577F), Color(0xFF6B7380),
+    Color(0xFF2F86F6), Color(0xFFEF4A41), Color(0xFF1FA65A), Color(0xFF9A52F5),
+    Color(0xFFF09A0A), Color(0xFF0AA5A8), Color(0xFFEE4590), Color(0xFF7C8AA0),
     // Added later, at the end so stored indices keep their colour.
-    Color(0xFF5A6BB0), Color(0xFF7A8F3A), Color(0xFFC0603A), Color(0xFF4B6E7A),
+    Color(0xFF5B69F5), Color(0xFF7AAE1C), Color(0xFFFA6A2A), Color(0xFF1C86A8),
 )
 
 fun avatarColor(index: Int) = AvatarColors[index.mod(AvatarColors.size)]
+
+/** The same colour as light, for the glow. */
+fun Color.lit() = Accent.of(intArrayOf(toArgb()))?.let { Color(it) } ?: Color(0xFFB9C4D6)
 
 /**
  * Coloured circle with a drawn [face] (see [AvatarFaces]) or, for face 0, the name's first letter.
@@ -63,7 +65,7 @@ fun AvatarCircle(name: String, avatar: Int, size: Dp, modifier: Modifier = Modif
     Box(modifier.size(size).background(avatarColor(avatar), CircleShape), contentAlignment = Alignment.Center) {
         val drawn = AvatarFaces.get(face).takeIf { symbol == null }
         if (drawn != null) {
-            Image(drawn, contentDescription = null, colorFilter = ColorFilter.tint(TextPrimary), modifier = Modifier.size(size * 0.68f))
+            Image(drawn, contentDescription = null, colorFilter = ColorFilter.tint(TextPrimary), modifier = Modifier.size(size * 0.82f))
             return@Box
         }
         Text(
@@ -94,16 +96,14 @@ fun AvatarTile(
     gadget: Int = 0,
 ) {
     var focused by remember { mutableStateOf(false) }
-    // Scaled as a whole, so the badge stays on the circle's edge when it grows with focus.
-    val scale by animateFloatAsState(if (focused) Focus.SCALE else 1f, label = "avatar")
+    val glow = avatarColor(avatar).lit()
     Column(Modifier.width(size + 40.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Box(Modifier.size(size).graphicsLayer { scaleX = scale; scaleY = scale }) {
+        Box(Modifier.size(size).glow(size / 2, 20.dp, { focused }) { glow }) {
             Surface(
                 onClick = onClick,
                 modifier = modifier.size(size).onFocusChanged { focused = it.isFocused },
                 shape = ClickableSurfaceDefaults.shape(CircleShape),
                 scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
-                border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(4.dp, TextPrimary), shape = CircleShape)),
                 colors = ClickableSurfaceDefaults.colors(containerColor = Color.Transparent, focusedContainerColor = Color.Transparent),
             ) { AvatarCircle(name, avatar, size, symbol = symbol, face = face) }
             AvatarMarks(size, badge, badgeDescription, gadget)
