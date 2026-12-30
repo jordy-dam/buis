@@ -3,6 +3,8 @@ package nl.jordy.iptv.data.sync
 import android.content.Context
 import androidx.room.withTransaction
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonElement
@@ -57,12 +59,20 @@ class CatalogSync @Inject constructor(
     }.getOrDefault(0L)
 
     val isRunning get() = lock.isLocked
+    private val _running = MutableStateFlow(false)
+    /** [isRunning] to follow: only while it really works, not while [CatalogRefresh] waits for the player. */
+    val running = _running.asStateFlow()
 
     /** What the item step needs to know about one parsed item. */
     private class Item<E>(val entity: E, val id: Int, val title: String, val country: String?)
 
     /** Runs one sync; a second caller waits for the running one and then syncs again (cheap: nothing changed). */
     suspend fun run(c: XtreamCredentials, onProgress: (SyncProgress) -> Unit = {}): SyncResult = lock.withLock {
+        _running.value = true
+        try { pull(c, onProgress) } finally { _running.value = false }
+    }
+
+    private suspend fun pull(c: XtreamCredentials, onProgress: (SyncProgress) -> Unit): SyncResult {
         val generation = System.currentTimeMillis()
         val rebuild = db.syncInfo().get()?.salt != salt
         val changed = mutableMapOf<ContentType, Int>()
@@ -91,7 +101,7 @@ class CatalogSync @Inject constructor(
             write = dao::upsertSeries, keys = dao::seriesKeys, move = dao::moveSeries, delete = dao::deleteSeries))
 
         db.syncInfo().upsert(SyncInfoEntity(lastSyncAt = System.currentTimeMillis(), generation = generation, salt = salt))
-        SyncResult(changed, removed)
+        return SyncResult(changed, removed)
     }
 
     /** One type; returns (rows written, rows removed). */

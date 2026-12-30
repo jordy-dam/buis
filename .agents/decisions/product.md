@@ -413,3 +413,7 @@ Follow-up (same day, Jordy: "dan blijft tv bij mekaar"): no row of its own after
 **Why:** Jordy: "het geluid kraakt en hoorde ik sowieso niet op de TV". The old one was driven into distortion, had a click at 0.26 s, and lay mostly below 200 Hz, where a tv's speakers have little (7 LU more above that now). It also stayed silent when it wasn't decoded in time.
 **Costs:** 0.5 MB larger APK.
 **Not verified:** why the living-room tv was silent; to be heard there.
+
+## 2026-12-30 — A small arc at Instellingen while BUIS refreshes (BUIS Vibe)
+**Decision:** a small turning arc on the corner of the Instellingen icon in the rail, only while the catalog or the guide is really being fetched (`CatalogSync.running`, `EpgGuide.status`). Not while the catalog waits for the player to close, and not for film details, which trickle in for hours.
+**Why:** Jordy asked for a small, smart indicator that it's syncing. In the rail it is never over a programme, and the details ("Bijgewerkt …") are behind that same icon.

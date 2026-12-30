@@ -28,7 +28,25 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import nl.jordy.iptv.data.epg.EpgGuide
+import nl.jordy.iptv.data.sync.CatalogSync
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.style.TextOverflow
@@ -118,6 +136,7 @@ fun ShellScreen(
     vm: ShellViewModel = hiltViewModel(),
 ) {
     val profile by vm.profile.collectAsStateWithLifecycle()
+    val updating by vm.updating.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableStateOf(Tab.HOME) }
     var confirmExit by remember { mutableStateOf(false) }
     val railFocus = remember { Tab.entries.associateWith { FocusRequester() } }
@@ -217,6 +236,7 @@ fun ShellScreen(
                     t,
                     selected = t == tab,
                     open = railOpen,
+                    updating = updating && t == Tab.SETTINGS,
                     onFocus = { pendingTab = t },
                     onClick = { openNow(t) },
                     modifier = Modifier.focusRequester(railFocus.getValue(t)).onPreviewKeyEvent { e ->
@@ -252,8 +272,12 @@ fun ShellScreen(
 }
 
 @HiltViewModel
-class ShellViewModel @Inject constructor(profiles: ProfileRepository, enricher: MovieEnricher) : ViewModel() {
+class ShellViewModel @Inject constructor(profiles: ProfileRepository, enricher: MovieEnricher, catalog: CatalogSync, guide: EpgGuide) : ViewModel() {
     val profile = profiles.current
+
+    /** The catalog or the guide is being refreshed in the background. */
+    val updating = combine(catalog.running, guide.status) { sync, g -> sync || g == EpgGuide.Status.Running }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
     init {
         // The guide refreshes from MainActivity.onStart; until then channel rows use the short EPG.
@@ -293,7 +317,7 @@ private fun ProfileItem(name: String, avatar: Int, face: Int, open: Boolean, onC
 
 /** Focusing a rail item switches the tab, like the Google TV home screen; OK moves into the content. */
 @Composable
-private fun RailItem(tab: Tab, selected: Boolean, open: Boolean, onFocus: () -> Unit, onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun RailItem(tab: Tab, selected: Boolean, open: Boolean, updating: Boolean, onFocus: () -> Unit, onClick: () -> Unit, modifier: Modifier = Modifier) {
     Surface(
         onClick = onClick,
         modifier = modifier.onFocusChanged { if (it.isFocused) onFocus() },
@@ -305,7 +329,11 @@ private fun RailItem(tab: Tab, selected: Boolean, open: Boolean, onFocus: () -> 
         // Icon and label on one centre line. The selected icon takes the row's light content colour
         // (Unspecified drew the vector's own black).
         Row(Modifier.padding(start = 9.dp, end = if (open) 16.dp else 9.dp, top = 9.dp, bottom = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-            androidx.tv.material3.Icon(if (selected) tab.icon.on else tab.icon.off, contentDescription = null, tint = if (selected) androidx.tv.material3.LocalContentColor.current else TextSecondary, modifier = Modifier.padding(horizontal = 1.dp).size(22.dp))
+            Box {
+                androidx.tv.material3.Icon(if (selected) tab.icon.on else tab.icon.off, contentDescription = null, tint = if (selected) androidx.tv.material3.LocalContentColor.current else TextSecondary, modifier = Modifier.padding(horizontal = 1.dp).size(22.dp))
+                // Drawn over the corner, so nothing moves when it comes or goes.
+                androidx.compose.animation.AnimatedVisibility(updating, Modifier.align(Alignment.TopEnd).offset(x = 6.dp, y = (-5).dp), enter = fadeIn(), exit = fadeOut()) { UpdatingMark() }
+            }
             if (open) {
                 Text(
                     tab.label,
@@ -316,6 +344,21 @@ private fun RailItem(tab: Tab, selected: Boolean, open: Boolean, onFocus: () -> 
                 )
             }
         }
+    }
+}
+
+/** Something is being refreshed: a small arc going round. Where it is explained, Instellingen, is one press away. */
+@Composable
+private fun UpdatingMark() {
+    val turn = rememberInfiniteTransition(label = "updating").animateFloat(0f, 360f, infiniteRepeatable(tween(1_200, easing = LinearEasing)), label = "turn")
+    val color = MaterialTheme.colorScheme.primary
+    val behind = Background
+    Canvas(Modifier.size(13.dp)) {
+        drawCircle(behind)
+        val line = 2.dp.toPx()
+        val inset = 1.5.dp.toPx() + line / 2
+        // Read while drawing: turning composes nothing again.
+        drawArc(color, turn.value, 270f, false, Offset(inset, inset), Size(size.width - 2 * inset, size.height - 2 * inset), style = Stroke(line, cap = StrokeCap.Round))
     }
 }
 
