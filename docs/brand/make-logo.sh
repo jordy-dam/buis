@@ -21,4 +21,8 @@ magick -size 1280x720 radial-gradient:'#12233d'-'#090a0c' \
   \( "$BRAND/buis-logo.png" -resize 660x660 \) -gravity center -composite "$RES/drawable-xxxhdpi/banner.png"
 magick "$RES/drawable-xxxhdpi/banner.png" -resize 640x360 "$RES/drawable-xhdpi/banner.png"
 cp "$RES/drawable-xxxhdpi/banner.png" "$BRAND/buis-banner.png"
-echo "done: $BRAND/buis-logo.png, icon, banner"
+
+# 4. The intro shows it larger than an icon.
+mkdir -p "$RES/drawable-nodpi"
+cwebp -quiet -q 90 -resize 640 640 "$BRAND/buis-logo.png" -o "$RES/drawable-nodpi/intro_logo.webp"
+echo "done: $BRAND/buis-logo.png, icon, banner, intro"

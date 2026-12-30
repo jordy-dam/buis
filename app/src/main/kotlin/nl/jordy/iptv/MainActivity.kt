@@ -1,22 +1,34 @@
 package nl.jordy.iptv
 
+import android.animation.ValueAnimator
+import android.os.Build
 import android.os.Bundle
+import android.view.KeyEvent
+import android.window.OnBackInvokedCallback
+import android.window.OnBackInvokedDispatcher
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.ViewModel
 import androidx.tv.material3.Surface
 import androidx.tv.material3.SurfaceDefaults
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.AndroidEntryPoint
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -27,6 +39,8 @@ import nl.jordy.iptv.data.repo.CalendarRepository
 import nl.jordy.iptv.ui.AppNavHost
 import nl.jordy.iptv.data.profile.ProfileRepository
 import nl.jordy.iptv.ui.LoginRoute
+import nl.jordy.iptv.ui.intro.BuisIntro
+import nl.jordy.iptv.ui.intro.IntroSound
 import nl.jordy.iptv.ui.ProfilesRoute
 import nl.jordy.iptv.ui.ShellRoute
 import nl.jordy.iptv.ui.SyncRoute
@@ -46,8 +60,19 @@ class MainActivity : ComponentActivity() {
     @Inject lateinit var kijkmodus: nl.jordy.iptv.data.home.BioscoopModus
     @Inject lateinit var nowOnTv: nl.jordy.iptv.data.home.NowOnTv
 
+    /** The logo opens the app; not when Android brings back a screen that was already there, or with animations off. */
+    private var intro by mutableStateOf(false)
+    private var sound: IntroSound? = null
+    /** The key that skipped the intro, until it is let go: it must not press anything underneath. */
+    private var skipKey = 0
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        intro = savedInstanceState == null && ValueAnimator.areAnimatorsEnabled()
+        if (intro) {
+            sound = IntroSound(this, lifecycleScope)
+            skipOnBack()
+        }
         setContent {
             val look by vm.look.collectAsStateWithLifecycle()
             val car by vm.car.collectAsStateWithLifecycle()
@@ -55,15 +80,46 @@ class MainActivity : ComponentActivity() {
                 // tv Surface provides the content colour; without it Text falls back to black.
                 Surface(Modifier.fillMaxSize(), colors = SurfaceDefaults.colors(containerColor = Background, contentColor = TextPrimary)) {
                     val start by vm.start.collectAsStateWithLifecycle()
-                    start?.let { AppNavHost(it) }
+                    // The first screen is built while the logo stands still, so the work doesn't show.
+                    var build by remember { mutableStateOf(!intro) }
+                    if (build || !intro) start?.let { AppNavHost(it) }
+                    if (intro) BuisIntro(ready = { start != null }, onLight = { sound?.play() }, onStill = { build = true }, onDone = { intro = false })
                 }
             }
         }
     }
 
+    private fun skipIntro() {
+        intro = false
+        sound?.stop()
+    }
+
+    /**
+     * Newer Androids send Back a second time, past [dispatchKeyEvent], straight to the screen underneath: it would ask
+     * "BUIS afsluiten?". This goes before any screen, until just after the intro.
+     */
+    private fun skipOnBack() {
+        if (Build.VERSION.SDK_INT < 33) return
+        val skip = OnBackInvokedCallback { skipIntro() }
+        onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_OVERLAY, skip)
+        lifecycleScope.launch {
+            snapshotFlow { intro }.first { !it }
+            delay(500)
+            onBackInvokedDispatcher.unregisterOnBackInvokedCallback(skip)
+        }
+    }
+
     // Every key counts as someone being there, for the idle testbeeld.
-    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         nl.jordy.iptv.data.settings.IdleClock.touch()
+        if (intro && event.action == KeyEvent.ACTION_DOWN && event.keyCode !in VOLUME_KEYS) {
+            skipKey = event.keyCode
+            skipIntro()
+        }
+        if (skipKey != 0 && event.keyCode == skipKey) {
+            if (event.action == KeyEvent.ACTION_UP) skipKey = 0
+            return true
+        }
         return super.dispatchKeyEvent(event)
     }
 
@@ -80,9 +136,19 @@ class MainActivity : ComponentActivity() {
         nowOnTv.appShown()
     }
 
+    override fun onDestroy() {
+        super.onDestroy()
+        sound?.release()
+    }
+
     override fun onStop() {
         super.onStop()
+        skipIntro()
         kijkmodus.leave(recreating = isChangingConfigurations)
+    }
+
+    private companion object {
+        val VOLUME_KEYS = setOf(KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.KEYCODE_VOLUME_MUTE)
     }
 }
 
