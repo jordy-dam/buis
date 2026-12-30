@@ -7,6 +7,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.tv.material3.LocalContentColor
 import androidx.compose.ui.text.TextStyle
@@ -18,19 +19,28 @@ import androidx.tv.material3.Typography
 import androidx.tv.material3.darkColorScheme
 
 /*
- * Neutral greys with three colours that each mean one thing (2g): the logo's blue for buttons and
- * what's selected, amber for live ("NU", progress, reminders), red for the heart. Focus is not a
- * colour but a step in lightness: the focused row turns [FocusFill]. [onLight] covers the few light
- * surfaces ([FocusBar] key hints).
+ * Neutral greys with one colour of the look, for what's chosen and for what's going on ("NU", time
+ * left, progress, reminders), and the heart. Amber for live next to another accent clashed (Jordy,
+ * 2026-12-30); Garage keeps its gold. Focus is a hairline or light, see Focus in Tiles.kt. [onLight]
+ * covers the few light surfaces ([FocusBar] key hints).
  *
  * A profile picks its [Look]; every colour below reads the active [Palette], so screens never ask.
  */
 enum class Look(val label: String) {
-    STANDARD("Standaard"),
+    /** The logo's blue. */
+    STANDARD("Blauw"),
     /** Night garage: wet concrete, cold strip lights, one hard red and a little gold. */
-    GARAGE("Garage");
+    GARAGE("Garage"),
+    // A profile stores the index: new looks go at the end.
+    MAGENTA("Magenta"),
+    AMBER("Amber"),
+    GREEN("Groen");
+
+    /** The one OK shows after this: the colours first, then Garage with its photo. */
+    fun next(): Look = ORDER[(ORDER.indexOf(this) + 1) % ORDER.size]
 
     companion object {
+        private val ORDER = listOf(STANDARD, MAGENTA, AMBER, GREEN, GARAGE)
         fun of(index: Int): Look = entries.getOrElse(index) { STANDARD }
     }
 }
@@ -76,28 +86,33 @@ data class Palette(
     val liveOnLight: Color,
     /** A photo behind the menu screens (not the player or a detail page), or none. */
     @DrawableRes val backdrop: Int? = null,
+    /** Words and icons on [brand]. */
+    val onBrand: Color = Color(0xFFF8F9FB),
     /** How solid rows and cards are; below 1 the backdrop shows through them a little. */
     val rowAlpha: Float = 1f,
 )
 
-private val standard = Palette(
-    background = Color(0xFF131416),
-    surface = Color(0xFF1C1D21),
-    surfaceRaised = Color(0xFF26282D),
+internal val standard = Palette(
+    // Vibe: deeper and a touch cooler than BUIS's neutral greys, so pictures and white text stand out.
+    background = Color(0xFF090B10),
+    surface = Color(0xFF151922),
+    surfaceRaised = Color(0xFF212733),
     // The logo's blue, a touch lighter so it holds up on the dark background.
-    brand = Color(0xFF2D6AA8),
-    brandText = Color(0xFF8DB8E8),
+    brand = Color(0xFF2F7DCE),
+    brandText = Color(0xFF6FB4FF),
     heart = Color(0xFFE5484D),
     heartOnLight = Color(0xFFE5484D),
     onHeart = Color(0xFFF3F3F1),
     focusBar = Color(0xFFECEBE7),
-    focusFill = Color(0xFF3B3E46),
-    textPrimary = Color(0xFFF3F3F1),
+    focusFill = Color(0xFF3A4354),
+    textPrimary = Color(0xFFF8F9FB),
     textOnLight = Color(0xFF131416),
-    textSecondary = Color(0xFFA3A6AD),
+    textSecondary = Color(0xFFB6BDCA),
     textSecondaryOnLight = Color(0xFF5C5F66),
-    live = Color(0xFFF2B544),
-    liveOnLight = Color(0xFF8A5A00),
+    live = Color(0xFF6FB4FF),
+    liveOnLight = Color(0xFF1F5F92),
+    // Vibe: rows are glass over the picture, like the player's bar.
+    rowAlpha = 0.55f,
 )
 
 // Red is the accent here, so the heart is the rims' gold, like live; shape tells them apart (Jordy's
@@ -124,8 +139,45 @@ private val garage = Palette(
     rowAlpha = 0.70f,
 )
 
-private fun Look.palette() = when (this) {
+// The colour looks (Jordy, 2026-12-30): vivid accents on a dark without any colour of its own. Tinting
+// the dark, and darkening an accent until white text fits on it, gave brown and moss; a bright accent
+// takes dark words instead ([Palette.onBrand]). No accent may take the colour of the heart.
+private val neutral = standard.copy(
+    background = Color(0xFF090A0C),
+    surface = Color(0xFF17191D),
+    surfaceRaised = Color(0xFF25282E),
+    focusFill = Color(0xFF3E434C),
+    textSecondary = Color(0xFFBBBFC7),
+)
+
+private val magenta = neutral.copy(
+    brand = Color(0xFFD926C0),
+    brandText = Color(0xFFFF7AE6),
+    live = Color(0xFFFF7AE6),
+    liveOnLight = Color(0xFF8E1580),
+)
+
+private val amber = neutral.copy(
+    brand = Color(0xFFFFA914),
+    brandText = Color(0xFFFFBC3D),
+    onBrand = Color(0xFF1A1100),
+    live = Color(0xFFFFBC3D),
+    liveOnLight = Color(0xFF8A5A00),
+)
+
+private val green = neutral.copy(
+    brand = Color(0xFF14D392),
+    brandText = Color(0xFF3FE8AC),
+    onBrand = Color(0xFF00170F),
+    live = Color(0xFF3FE8AC),
+    liveOnLight = Color(0xFF0B6B49),
+)
+
+internal fun Look.palette() = when (this) {
     Look.STANDARD -> standard
+    Look.MAGENTA -> magenta
+    Look.AMBER -> amber
+    Look.GREEN -> green
     Look.GARAGE -> garage
 }
 
@@ -145,6 +197,7 @@ val RowSurface: Color @Composable get() = LocalPalette.current.let { it.surface.
 val PopupSurface: Color @Composable get() = SurfaceRaised.copy(alpha = 0.60f)
 /** The accent: buttons and what's selected. */
 val Brand: Color @Composable get() = LocalPalette.current.brand
+val OnBrand: Color @Composable get() = LocalPalette.current.onBrand
 /** The heart; a darker shade on the focus bar, where a light one disappears. */
 val Heart: Color @Composable get() = LocalPalette.current.let { if (onLight()) it.heartOnLight else it.heart }
 /** The icon on a [Heart]-filled badge. */
@@ -152,6 +205,8 @@ val OnHeart: Color @Composable get() = LocalPalette.current.onHeart
 /** The look's photo behind the menu screens, null when it has none. */
 val Backdrop: Int? @Composable get() = LocalPalette.current.backdrop
 val FocusBar: Color @Composable get() = LocalPalette.current.focusBar
+/** The hairline around what has focus: nearly white, with some of the look's colour in it. */
+val FocusLine: Color @Composable get() = LocalPalette.current.let { lerp(it.focusBar, it.brandText, 0.45f) }
 /** Focus on rows, chips and buttons: one clear step lighter than a row, text stays light (2g, after the white bar). */
 val FocusFill: Color @Composable get() = LocalPalette.current.focusFill
 /** The accent as text: values in Instellingen, readable on the dark background. */
@@ -159,9 +214,9 @@ val BrandText: Color @Composable get() = LocalPalette.current.brandText
 val TextPrimary: Color @Composable get() = LocalPalette.current.textPrimary
 val TextOnLight: Color @Composable get() = LocalPalette.current.textOnLight
 
-/** True inside the focus bar: the surface switched its content colour to dark. */
+/** True inside the focus bar: the surface switched its content colour to dark. Below any [BrandText], which a chosen row wears. */
 @Composable
-fun onLight(): Boolean = LocalContentColor.current.luminance() < 0.5f
+fun onLight(): Boolean = LocalContentColor.current.luminance() < 0.2f
 
 /** Secondary text that stays readable on the focus bar too. */
 val TextSecondary: Color
@@ -181,11 +236,13 @@ object Rows {
     /** Around a row of tiles: enough room for the 1.1 focus scale, no more. */
     val tilePadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
     val tileGap = 16.dp
+    /** Posters in a row, on Home and in Zoeken (92 was too small, Jordy 2026-12-29); more would push "Voor jou" off Home. */
+    val posterWidth = 124.dp
 }
 
 private fun Palette.colors() = darkColorScheme(
     primary = brand,
-    onPrimary = textPrimary,
+    onPrimary = onBrand,
     background = background,
     onBackground = textPrimary,
     surface = surface,

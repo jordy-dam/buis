@@ -1,5 +1,6 @@
 package nl.jordy.iptv.ui.components
 
+import nl.jordy.iptv.ui.theme.FocusLine
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
@@ -89,7 +90,7 @@ fun TvTextField(
             Modifier
                 .fillMaxWidth()
                 .background(SurfaceColor, shape)
-                .border(if (focused) 2.dp else 1.dp, if (focused) FocusBar else SurfaceRaised, shape)
+                .border(1.dp, if (focused) FocusLine else SurfaceRaised, shape)
                 .padding(horizontal = 16.dp, vertical = 10.dp),
         ) {
             BasicTextField(
