@@ -13,7 +13,7 @@ android {
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "nl.jordy.iptv"
+        applicationId = "nl.jordy.iptv.vibe"
         minSdk = 28
         targetSdk = 37
         versionCode = 3
