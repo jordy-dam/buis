@@ -38,7 +38,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         WatchedEpisodeEntity::class,
         WaitEntity::class,
     ],
-    version = 36,
+    version = 37,
     exportSchema = true,
     autoMigrations = [
         AutoMigration(from = 1, to = 2, spec = AppDatabase.CatalogResync::class),
@@ -104,9 +104,16 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         AutoMigration(from = 34, to = 35),
         // movie_info.releaseDate: film series in order of release (Zoeken, Favorieten); filled as films are looked up.
         AutoMigration(from = 35, to = 36),
+        // epg_programme.imageUrl: a picture per programme.
+        AutoMigration(from = 36, to = 37, spec = AppDatabase.GuidePictures::class),
     ],
 )
 abstract class AppDatabase : RoomDatabase() {
+
+    /** The stored guide has no pictures: fetch it again at the next quiet moment, instead of after 20 hours. */
+    class GuidePictures : AutoMigrationSpec {
+        override fun onPostMigrate(db: SupportSQLiteDatabase) = db.execSQL("UPDATE epg_info SET refreshedAt = 0")
+    }
     abstract fun catalog(): CatalogDao
     abstract fun episodes(): EpisodeDao
     abstract fun profiles(): ProfileDao

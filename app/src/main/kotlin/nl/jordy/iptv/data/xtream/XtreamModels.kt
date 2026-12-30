@@ -88,7 +88,7 @@ data class SeriesInfo(
     val episodes: List<Episode>,
 )
 
-data class EpgEntry(val title: String, val description: String?, val start: Long, val stop: Long, val extra: ProgrammeExtra? = null)
+data class EpgEntry(val title: String, val description: String?, val start: Long, val stop: Long, val extra: ProgrammeExtra? = null, val imageUrl: String? = null)
 
 /** What the full guide knows beyond title and description; the short EPG has none of it. */
 data class ProgrammeExtra(

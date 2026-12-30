@@ -1,5 +1,6 @@
 package nl.jordy.iptv.data.epg
 
+import nl.jordy.iptv.data.xtream.validUrl
 import android.content.Context
 import android.util.Log
 import android.util.Xml
@@ -57,6 +58,7 @@ object XmltvGuide {
             var year: String? = null
             var country: String? = null
             var director: String? = null
+            var image: String? = null
             val genres = ArrayList<String>()
             val cast = ArrayList<String>()
             // Read (or skip) the children up to </programme>.
@@ -74,6 +76,7 @@ object XmltvGuide {
                             if (found != null && (episode == null || system == "onscreen")) episode = found
                         }
                         "date" -> if (year == null) year = parser.nextText().trim().take(4).takeIf { it.length == 4 && it.all(Char::isDigit) }
+                        "icon" -> if (image == null) image = parser.getAttributeValue(null, "src")?.let(::validUrl)
                         "country" -> if (country == null) country = parser.nextText().trim()
                         "category" -> parser.nextText().trim().let { g -> if (g.isNotEmpty() && genres.size < 2 && genres.none { it.equals(g, true) }) genres += g }
                         "director" -> if (director == null) director = parser.nextText().trim().trim('"')
@@ -93,6 +96,7 @@ object XmltvGuide {
                     year = year,
                     genres = genres.joinToString(", ").ifEmpty { null },
                     country = country?.ifBlank { null },
+                    imageUrl = image,
                     director = director?.ifBlank { null },
                     cast = cast.joinToString(", ").ifEmpty { null },
                 )
@@ -206,7 +210,7 @@ class EpgGuide @Inject constructor(
         // Union over profiles: one guide serves the whole household.
         val all = profiles.all()
         val countries = all.flatMap { p -> p.preferredCountries.split(',') }.filter { it.isNotBlank() }.toSet()
-        // Pinned live categories and the channels in everyone's guides too, so reminders can find what's on them.
+        // Live categories pinned before pinning went away (2026-12-29) keep their guide. And the channels in everyone's guides too, so reminders can find what's on them.
         val pinned = all.flatMap { p -> p.pinnedCategories.split(',') }.filter { it.startsWith("LIVE:") }.map { it.removePrefix("LIVE:") }.distinct()
         val favourites = db.guides().allChannelIds()
         val rows = db.catalog().liveForGuide(countries.toList(), pinned, favourites)

@@ -90,7 +90,7 @@ class EpgRepository @Inject constructor(
 }
 
 private fun EpgProgrammeEntity.toEntry() =
-    EpgEntry(title, description, start, stop, extraOf(subtitle, episode, year, genres, country, director, cast))
+    EpgEntry(title, description, start, stop, extraOf(subtitle, episode, year, genres, country, director, cast), imageUrl)
 
 /** Null when the guide had none of it, so screens can skip the lines at once. */
 private fun extraOf(subtitle: String?, episode: String?, year: String?, genres: String?, country: String?, director: String?, cast: String?): ProgrammeExtra? =

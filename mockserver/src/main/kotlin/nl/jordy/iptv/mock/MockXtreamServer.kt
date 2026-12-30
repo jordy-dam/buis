@@ -323,7 +323,7 @@ private class Catalog(private val cfg: Config) {
                     val from = first + i * slot
                     val title = listOf("Journaal", "Weerbericht", "Documentaire", "Talkshow", "Film", "Sport")[(sid + i) % 6] + " $sid"
                     append("<programme start=\"${t(from)}\" stop=\"${t(from + slot)}\" channel=\"$id\">")
-                    append("<title lang=\"nl\">$title</title><desc lang=\"nl\">Programma-informatie voor kanaal $sid.</desc></programme>\n")
+                    append("<title lang=\"nl\">$title</title><desc lang=\"nl\">Programma-informatie voor kanaal $sid.</desc>" + (if (sid % 3 == 0) "" else "<icon src=\"http://10.0.2.2:8099/img/backdrop${sid % 5}.png\"/>") + "</programme>\n")
                 }
             }
             append("</tv>\n")

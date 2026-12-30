@@ -420,4 +420,16 @@ class MigrationTest {
     private companion object {
         const val DB = "migration-test.db"
     }
+
+    @Test
+    fun `36 to 37 has the guide fetched again, since the stored one has no pictures`() {
+        helper.createDatabase(DB, 36).use { db -> db.execSQL("INSERT INTO epg_info (id, refreshedAt, streams) VALUES (0, 1798625977474, 601)") }
+        helper.runMigrationsAndValidate(DB, 37, true).use { db ->
+            db.query("SELECT refreshedAt, streams FROM epg_info").use { c ->
+                c.moveToFirst()
+                assertEquals(0L, c.getLong(0))
+                assertEquals(601, c.getInt(1))
+            }
+        }
+    }
 }

@@ -28,8 +28,8 @@ class XmltvGuideTest {
         <?xml version="1.0" encoding="UTF-8"?>
         <tv>
           <channel id="npo1.nl"><display-name>NPO 1</display-name></channel>
-          <programme start="20261028183000 +0100" stop="20261028190000 +0100" channel="npo1.nl"><title>Eerder</title></programme>
-          <programme start="20261028190000 +0100" stop="20261028193000 +0100" channel="npo1.nl"><title lang="nl">Journaal</title><desc>Het nieuws.</desc></programme>
+          <programme start="20261028183000 +0100" stop="20261028190000 +0100" channel="npo1.nl"><title>Eerder</title><icon src="geen adres"/></programme>
+          <programme start="20261028190000 +0100" stop="20261028193000 +0100" channel="npo1.nl"><title lang="nl">Journaal</title><desc>Het nieuws.</desc><icon src="https://x.nl/journaal.jpg"/></programme>
           <programme start="20261028183000 +0000" stop="20261028190000 +0000" channel="npo1.nl"><title>Daarna</title></programme>
           <programme start="20261028190000 +0100" stop="20261028193000 +0100" channel="npo1.nl"><title>Dubbel</title></programme>
           <programme start="20261020120000 +0100" stop="20261020130000 +0100" channel="npo1.nl"><title>Vorige week</title></programme>
@@ -44,6 +44,7 @@ class XmltvGuideTest {
         val got = XmltvGuide.read(xml.byteInputStream(), setOf("npo1.nl"), from, to)
         assertEquals(listOf("Eerder", "Journaal", "Daarna"), got.map { it.title })
         assertEquals("Het nieuws.", got[1].description)
+        assertEquals("a picture only with a real address", listOf(null, "https://x.nl/journaal.jpg", null), got.map { it.imageUrl })
         assertEquals("+0000 is an hour later than +0100", now + 1800, got[2].start)
     }
 

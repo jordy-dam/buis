@@ -142,7 +142,7 @@ data class ProfileEntity(
     @ColumnInfo(defaultValue = "79") val bedtimeDays: Int = 79,
     /** When something the profile follows starts, the reminder counts down and tunes in by itself. */
     @ColumnInfo(defaultValue = "0") val autoSwitch: Boolean = false,
-    /** Categories pinned to the top of Films/Series, as [nl.jordy.iptv.data.settings.CategoryGroups.pinKey]s, comma-separated. */
+    /** Pinned categories ("LIVE:3038"), from when that existed; only the guide still reads the live ones ([nl.jordy.iptv.data.epg.EpgGuide]). */
     @ColumnInfo(defaultValue = "") val pinnedCategories: String = "",
     /** The colours the app wears for this profile, an index into [nl.jordy.iptv.ui.theme.Look]; 0 = Standaard. */
     @ColumnInfo(defaultValue = "0") val look: Int = 0,
@@ -277,6 +277,8 @@ data class EpgProgrammeEntity(
     val director: String? = null,
     /** Up to four actors or presenters, comma-separated. */
     val cast: String? = null,
+    /** A picture of the programme, where the guide has one: the channel's card and the background. */
+    val imageUrl: String? = null,
 )
 
 /**
