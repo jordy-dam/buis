@@ -171,7 +171,7 @@ fun SeriesDetailScreen(onPlay: (PlayerRoute) -> Unit, vm: SeriesDetailViewModel 
         posterUrl = s.coverUrl,
         backdropUrl = info?.backdropUrl ?: s.backdropUrl,
         facts = facts(s.year, s.rating, info?.genre ?: s.genre, null) +
-            listOfNotNull(seasons.size.takeIf { it > 0 }?.let { if (it == 1) "1 seizoen" else "$it seizoenen" }),
+            listOfNotNull(nl.jordy.iptv.ui.components.seasonsLabel(seasons)),
         services = services,
         plot = info?.plot ?: s.plot,
         actions = {

@@ -250,7 +250,8 @@ class HomeViewModel @Inject constructor(
     suspend fun spotlight(s: Taste.Suggestion, series: Boolean): Spotlight {
         val d = details(s, series)
         val wide = if (series) db.catalog().series(s.film.streamId)?.backdropUrl else null
-        return Spotlight("$series/${s.film.key}", d.title, d.facts, d.note, d.plot, backdropUrl = wide, ambientUrl = s.film.posterUrl, more = if (series) null else texts.more(s.film.streamId))
+        val spotlight = Spotlight("$series/${s.film.key}", d.title, d.facts, d.note, d.plot, backdropUrl = wide, ambientUrl = s.film.posterUrl)
+        return if (series) texts.withSeasons(s.film.streamId, spotlight) else spotlight.copy(more = texts.more(s.film.streamId))
     }
 
     private fun clock(sec: Long) = CLOCK.format(Instant.ofEpochSecond(sec).atZone(ZoneId.systemDefault()))

@@ -38,6 +38,7 @@ class LibraryRepository @Inject constructor(
     private val profiles: ProfileRepository,
 ) {
     private val movieInfo = ConcurrentHashMap<Int, MovieInfo>()
+    private val seasons = ConcurrentHashMap<Int, Set<Int>>()
     private val detached = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     /** Null when the provider can't be reached; the detail screen then shows what the catalog has. */
@@ -52,7 +53,14 @@ class LibraryRepository @Inject constructor(
             }
     }
 
-    fun clearCache() = movieInfo.clear()
+    fun clearCache() {
+        movieInfo.clear()
+        seasons.clear()
+    }
+
+    /** The seasons the provider has now, asked once while the app runs; null when it can't be reached. */
+    suspend fun seasons(seriesId: Int): Set<Int>? =
+        seasons[seriesId] ?: refreshSeries(seriesId)?.episodes?.mapTo(HashSet()) { it.season }?.takeIf { it.isNotEmpty() }?.also { seasons[seriesId] = it }
 
     /** Refreshes episodes from the provider into Room; returns null when offline (cached episodes stay). */
     suspend fun refreshSeries(seriesId: Int): SeriesInfo? {

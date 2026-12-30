@@ -182,6 +182,7 @@ interface EpisodeDao {
     @Query("DELETE FROM episode WHERE seriesId = :seriesId") suspend fun deleteForSeries(seriesId: Int)
     @Query("SELECT * FROM episode WHERE seriesId = :seriesId ORDER BY season, number")
     fun forSeries(seriesId: Int): Flow<List<EpisodeEntity>>
+    @Query("SELECT DISTINCT season FROM episode WHERE seriesId = :seriesId") suspend fun seasons(seriesId: Int): List<Int>
     @Query("SELECT * FROM episode WHERE episodeId = :episodeId") suspend fun episode(episodeId: Int): EpisodeEntity?
 }
 

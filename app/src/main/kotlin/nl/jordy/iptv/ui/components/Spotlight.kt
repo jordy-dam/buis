@@ -79,9 +79,11 @@ data class Spotlight(
     val more: (suspend (Spotlight) -> Spotlight)? = null,
     /** [ambientUrl] is a channel's logo: good for a colour, not to show large. */
     val logo: Boolean = false,
+    /** [more] only adds words: whether there is a wide picture is already known. */
+    val pictureKnown: Boolean = false,
 ) {
     /** To show itself when there is no wide picture; null while that may still come, so it doesn't flash by first. */
-    val poster: String? get() = ambientUrl.takeIf { !logo && more == null }
+    val poster: String? get() = ambientUrl.takeIf { !logo && (more == null || pictureKnown) }
 
     /** With what the provider had to be asked for; also when it gave nothing, that is the end of it. */
     suspend fun complete(): Spotlight = more?.invoke(this)?.copy(more = null) ?: this

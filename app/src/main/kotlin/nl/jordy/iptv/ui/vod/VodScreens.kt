@@ -62,7 +62,7 @@ class SeriesViewModel @Inject constructor(db: AppDatabase, profiles: ProfileRepo
 
     val favorites = library.favoriteIds(ContentType.SERIES).map { it.toSet() }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
 
-    fun spotlight(s: SeriesEntity, ref: VodRef) = texts.series(s, ref.labels())
+    suspend fun spotlight(s: SeriesEntity, ref: VodRef) = texts.series(s, ref.labels())
 
     /** The heart is on one version; taking it off must hit that one. */
     fun toggleFavorite(s: SeriesEntity, ref: VodRef) = viewModelScope.launch {

@@ -25,11 +25,21 @@ class PosterTexts @Inject constructor(private val db: AppDatabase, private val l
         library.movieInfo(streamId)?.let { live -> s.copy(text = s.text.ifEmpty { live.plot.orEmpty().trim() }, backdropUrl = live.backdropUrl) } ?: s
     }
 
-    /** All of a series comes with the catalog. */
-    fun series(s: SeriesEntity, extra: String? = null) = Spotlight(
+    /** All of a series comes with the catalog, except how many seasons it has. */
+    suspend fun series(s: SeriesEntity, extra: String? = null) = withSeasons(s.seriesId, Spotlight(
         "series/${s.seriesId}", Taste.displayTitle(s.name, s.year), join(posterFacts(s.year, s.rating, s.genre), extra),
         text = s.plot.orEmpty().trim(), backdropUrl = s.backdropUrl, ambientUrl = s.coverUrl,
-    )
+    ))
+
+    /** Adds "4 seizoenen" to the facts: what is on the device at once, the provider's count once you stay on the tile. */
+    suspend fun withSeasons(seriesId: Int, spotlight: Spotlight): Spotlight {
+        val stored = db.episodes().seasons(seriesId)
+        fun facts(seasons: Collection<Int>) = join(spotlight.facts, seasonsLabel(seasons))
+        return spotlight.copy(
+            facts = facts(stored), pictureKnown = true,
+            more = { it.copy(facts = facts(library.seasons(seriesId) ?: stored)) },
+        )
+    }
 
     /** From a list that only keeps the id; [title] and [image] for one the provider no longer has. */
     suspend fun byId(id: Int, series: Boolean, title: String, image: String?): Spotlight =
