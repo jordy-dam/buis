@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
-"""The sound under the BUIS intro, made from scratch (no samples, so no licence). Needs numpy and ffmpeg.
+"""The sound under the BUIS intro, made from scratch (no samples, so no licence). Needs numpy.
 
 A tick and a rising hum as the tube switches on, a deep two-note hit when the logo opens (HIT, the moment of
 IntroTimeline.LINE), a shimmer with the light over the chrome (SHINE), then it dies out with the way through.
+LEAD comes before it: near silence that IntroSound loops until the first light, so the tv's speakers are awake by then.
 """
-import pathlib, subprocess, tempfile, wave
+import pathlib, wave
 import numpy as np
 
 SR, LENGTH, HIT, SHINE = 48_000, 2.4, 0.26, 0.90
+LEAD = 0.5  # IntroSound.LEAD_FRAMES
 t = np.arange(int(SR * LENGTH)) / SR
 rng = np.random.default_rng(7)
 
@@ -35,14 +37,15 @@ def noise(start, decay, low, high):
 
 
 # Switching on.
-hum_env = np.clip(t / HIT, 0, 1) ** 2 * (t < HIT)
-on = 0.35 * noise(0, 0.008, 1500, 7000) + 0.10 * hum_env * np.sin(2 * np.pi * (180 * t + 900 * t**2))
+hum_env = np.clip(t / HIT, 0, 1) ** 2 * np.clip((HIT + 0.03 - t) / 0.03, 0, 1)  # cut off at once, it clicks
+on = 0.10 * noise(0, 0.012, 1200, 5000) + 0.10 * hum_env * np.sin(2 * np.pi * (180 * t + 900 * t**2))
 
-# "Doe-DOEM": D2, then A1 below it. Overtones too, a tv's small speakers have no real bass.
+# "Doe-DOEM": D3, then A2 below it. Not lower: a tv's small speakers have nothing under 100 Hz, and the overtones carry it.
 def hit(start, f, decay, level):
-    return level * (note(start, f, decay, drop=1.5) + 0.55 * note(start, 2 * f, decay * 0.8) + 0.35 * note(start, 3 * f, decay * 0.55)
-                    + 0.16 * note(start, 4 * f, decay * 0.4) + 0.25 * noise(start, 0.03, 80, 900))
-hits = hit(HIT, 73.42, 0.16, 0.55) + hit(HIT + 0.17, 55.0, 0.55, 1.0)
+    return level * (note(start, f, decay, attack=0.006, drop=1.0) + 0.6 * note(start, 2 * f, decay * 0.8, attack=0.006)
+                    + 0.35 * note(start, 3 * f, decay * 0.6, attack=0.006) + 0.18 * note(start, 4 * f, decay * 0.45, attack=0.006)
+                    + 0.06 * noise(start, 0.02, 150, 900))
+hits = hit(HIT, 146.83, 0.16, 0.5) + hit(HIT + 0.17, 110.0, 0.5, 0.9)
 
 # An open fifth above it (A, E, A), and the shimmer; a little different left and right for width.
 def air(detune):
@@ -50,17 +53,14 @@ def air(detune):
     glint = sum(l * note(SHINE + d, f * detune, 0.28, attack=0.02) for f, l, d in ((1318.5, 0.05, 0), (1760, 0.045, 0.09), (2637, 0.03, 0.18)))
     return pad + glint
 
-stereo = np.stack([np.tanh(1.1 * (on + hits + air(d))) for d in (0.9985, 1.0015)], axis=1)
+stereo = np.stack([on + hits + air(d) for d in (0.9985, 1.0015)], axis=1)
 stereo *= np.clip((LENGTH - t) / 0.5, 0, 1)[:, None]
-stereo *= 0.35 / np.abs(stereo).max()  # -9 dB, about as loud as a programme: it opens the evening, it doesn't wake the house
+stereo *= 0.6 / np.abs(stereo).max()  # -4.4 dB peak and no limiter: driving it hard is what made it crackle
+lead = rng.integers(-1, 2, (int(SR * LEAD), 2)) / 32767  # not pure zeros, some amplifiers sleep on those
 
-root = pathlib.Path(__file__).resolve().parents[2]
-out = root / "app/src/main/res/raw/intro.ogg"
+out = pathlib.Path(__file__).resolve().parents[2] / "app/src/main/res/raw/intro.wav"
 out.parent.mkdir(exist_ok=True)
-with tempfile.TemporaryDirectory() as tmp:
-    wav = pathlib.Path(tmp) / "intro.wav"
-    with wave.open(str(wav), "wb") as w:
-        w.setnchannels(2); w.setsampwidth(2); w.setframerate(SR)
-        w.writeframes((stereo * 32767).astype("<i2").tobytes())
-    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", wav, "-c:a", "libopus", "-b:a", "128k", out], check=True)
+with wave.open(str(out), "wb") as w:  # 44 bytes of header, then the samples: IntroSound reads it that way
+    w.setnchannels(2); w.setsampwidth(2); w.setframerate(SR)
+    w.writeframes((np.concatenate([lead, stereo]) * 32767).round().astype("<i2").tobytes())
 print("done:", out)

@@ -407,3 +407,9 @@ Follow-up (same day, Jordy: "dan blijft tv bij mekaar"): no row of its own after
 **Decision:** in the tv row "Binnenkort" (followed programmes still to come) stands first, "Nu op tv" behind it with three cards at most: followed programmes that are on first, then the guides' channels.
 **Why:** Jordy: what he follows matters more than his channel list, and the full list made the row too long. Replaces the order of the "Nu op tv" entry above.
 **Costs:** the other guide channels are at Live TV and Favorieten only; zapping from a card still goes through the whole guide.
+
+## 2026-12-30 — Intro sound: remade, and played as plain samples (BUIS Vibe)
+**Decision:** `IntroSound` plays `raw/intro.wav` through a static `AudioTrack` instead of an Opus file through `SoundPool`. It starts at once with half a second of near silence, on repeat, and jumps to the sound at the first light; when late it joins in where the picture is instead of staying silent. The sound itself: no limiter, no cut-off hum, less noise, and the two hits an octave or so higher (D3, A2).
+**Why:** Jordy: "het geluid kraakt en hoorde ik sowieso niet op de TV". The old one was driven into distortion, had a click at 0.26 s, and lay mostly below 200 Hz, where a tv's speakers have little (7 LU more above that now). It also stayed silent when it wasn't decoded in time.
+**Costs:** 0.5 MB larger APK.
+**Not verified:** why the living-room tv was silent; to be heard there.
