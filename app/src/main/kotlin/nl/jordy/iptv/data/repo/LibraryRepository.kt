@@ -17,6 +17,7 @@ import nl.jordy.iptv.data.db.EpisodeEntity
 import nl.jordy.iptv.data.db.FavoriteEntity
 import nl.jordy.iptv.data.db.MovieEntity
 import nl.jordy.iptv.data.db.PlaybackPositionEntity
+import nl.jordy.iptv.data.db.SeriesEntity
 import nl.jordy.iptv.data.profile.ProfileRepository
 import nl.jordy.iptv.data.xtream.ContentType
 import nl.jordy.iptv.data.xtream.MovieInfo
@@ -68,6 +69,31 @@ class LibraryRepository @Inject constructor(
         }
         return info
     }
+
+    /**
+     * The same series at other services or in another quality, the profile's countries first. Only the
+     * series itself when it stands alone.
+     */
+    suspend fun seriesVersions(s: SeriesEntity): List<SeriesEntity> {
+        val key = VodCatalog.seriesKey(s.name, s.year)
+        val prefs = profiles.prefs.first()
+        val categories = db.catalog().seriesCategories().first().associateBy { it.id }
+        return db.catalog().seriesOfYear(s.year).filter { VodCatalog.seriesKey(it.name, it.year) == key }
+            .filter { it.seriesId == s.seriesId || !(prefs.hideAdult && categories[it.categoryId]?.adult == true) }
+            .sortedBy { if (categories[it.categoryId]?.country in prefs.preferredCountries) 0 else 1 }
+            .distinctBy { it.seriesId }.ifEmpty { listOf(s) }
+    }
+
+    /** Where a title is, by the categories of its versions; [opened] is the category of the version shown. */
+    suspend fun services(type: ContentType, opened: String, versions: List<String>): List<String> {
+        val dao = db.catalog()
+        val categories = (if (type == ContentType.MOVIE) dao.movieCategories() else dao.seriesCategories()).first().associateBy { it.id }
+        val shown = (listOf(opened) + versions).distinct().mapNotNull { categories[it] }
+        return VodCatalog.servicesOf(shown, profiles.prefs.first().preferredCountries)
+    }
+
+    /** The version of a series this profile watched last, if any. */
+    suspend fun lastWatchedSeries(ids: List<Int>): Int? = db.catalog().lastWatchedSeries(profiles.currentId(), ids)
 
     fun episodes(seriesId: Int): Flow<List<EpisodeEntity>> = db.episodes().forSeries(seriesId)
 

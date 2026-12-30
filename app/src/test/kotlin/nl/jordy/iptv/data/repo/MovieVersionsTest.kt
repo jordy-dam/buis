@@ -1,16 +1,19 @@
 package nl.jordy.iptv.data.repo
 
 import android.content.Context
-import androidx.paging.PagingSource
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertNull
+import nl.jordy.iptv.data.db.ProfileEntity
+import nl.jordy.iptv.data.db.PlaybackPositionEntity
+import nl.jordy.iptv.data.db.EpisodeEntity
+import nl.jordy.iptv.data.db.SeriesEntity
 import nl.jordy.iptv.data.db.AppDatabase
 import nl.jordy.iptv.data.db.CategoryEntity
 import nl.jordy.iptv.data.db.MovieEntity
 import nl.jordy.iptv.data.db.MovieInfoEntity
-import nl.jordy.iptv.data.db.MovieTile
 import nl.jordy.iptv.data.db.MovieVersionRow
 import nl.jordy.iptv.data.xtream.ContentType
 import org.junit.Assert.assertEquals
@@ -87,17 +90,9 @@ class MovieVersionsTest {
                 movie("c", 14, "Arrival", 2016, sort = 4),
             ),
         )
-        fun load(source: PagingSource<Int, MovieTile>) = runBlocking {
-            (source.load(PagingSource.LoadParams.Refresh(null, 50, false)) as PagingSource.LoadResult.Page).data
-        }
-        val tiles = load(dao.movieTilesPaged("c"))
-        assertEquals(listOf(10 to 3, 13 to 1, 14 to 1), tiles.map { it.movie.streamId to it.versions })
+        fun tiles(category: String) = runBlocking { VodCatalog.titles(dao.movieRows(listOf(category)), mapOf(category to category)) }.map { it.versions.first().id to it.versions.size }
+        assertEquals(listOf(10 to 3, 13 to 1, 14 to 1), tiles("c"))
         assertEquals("all versions across the catalog", listOf(10, 11, 12), dao.movieVersions("Dune", 2021, null).map { it.movie.streamId })
-
-        db.movieInfo().upsert(MovieInfoEntity(11, "Sci-Fi", null, null, null, null, 1))
-        db.movieInfo().upsert(MovieInfoEntity(13, "Sci-Fi", null, null, null, null, 1))
-        val (a, b) = Genres.patterns("Sci-Fi")
-        assertEquals("genre filter grouped too", listOf(11, 13), load(dao.movieTilesPagedByGenre("c", a, b)).map { it.movie.streamId })
         db.close()
     }
 
@@ -116,11 +111,37 @@ class MovieVersionsTest {
         )
         // The second version's id only comes with its details (get_vod_info).
         db.movieInfo().upsert(MovieInfoEntity(2, "Familie", null, null, null, null, 1, tmdbId = 529203))
-        val tiles = runBlocking {
-            (dao.movieTilesPaged("d").load(PagingSource.LoadParams.Refresh(null, 50, false)) as PagingSource.LoadResult.Page).data
-        }
-        assertEquals(listOf(1 to 2, 3 to 1), tiles.map { it.movie.streamId to it.versions })
+        val tiles = VodCatalog.titles(dao.movieRows(listOf("d")), mapOf("d" to "Disney+"))
+        assertEquals(listOf(1 to 2, 3 to 1), tiles.map { it.versions.first().id to it.versions.size })
         assertEquals(listOf(1, 2), dao.movieVersions("The Croods 2: Een Nieuw Begin", 2020, 529203).map { it.movie.streamId })
+        db.close()
+    }
+
+    @Test
+    fun `a series version says which service it is at, and equal ones can be told apart`() {
+        fun series(id: Int, category: String, badges: String = "") = SeriesEntity(category, id, "The Head", null, null, null, null, null, 2020, 0, 1, badges)
+        fun category(name: String, country: String) = CategoryEntity(ContentType.SERIES, name, name, 0, 1, country)
+        val categories = listOf(category("AMAZON PRIME VIDEO", "NL"), category("HEVC", "NL"), category("NETFLIX", "DE")).associateBy { it.id }
+        assertEquals(
+            listOf(MovieVersions.Label("Prime Video", ""), MovieVersions.Label("HEVC", "")),
+            MovieVersions.seriesLabels(listOf(series(1, "AMAZON PRIME VIDEO"), series(2, "HEVC")), categories),
+        )
+        assertEquals("Netflix 2", MovieVersions.seriesLabels(listOf(series(1, "NETFLIX"), series(2, "NETFLIX")), categories)[1].language)
+        assertEquals("the country, once they differ", listOf("Nederland", "Duitsland"), MovieVersions.seriesLabels(listOf(series(1, "HEVC"), series(2, "NETFLIX")), categories).map { it.detail })
+    }
+
+    @Test
+    fun `a series opens on the version watched last, finished episodes included`() = runTest {
+        val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext<Context>(), AppDatabase::class.java).allowMainThreadQueries().build()
+        db.profiles().insert(ProfileEntity(1, "A", avatar = 0))
+        db.episodes().upsert(listOf(EpisodeEntity(100, 1, 1, 1, "a", "mp4", null, null, null), EpisodeEntity(200, 2, 1, 1, "a", "mp4", null, null, null)))
+        assertNull(db.catalog().lastWatchedSeries(1, listOf(1, 2)))
+        db.playback().upsert(PlaybackPositionEntity(1, ContentType.SERIES, 100, 10, 100, updatedAt = 5))
+        assertEquals(1, db.catalog().lastWatchedSeries(1, listOf(1, 2)))
+        // Finished: its position is gone, the check remains.
+        db.playback().markEpisodeWatched(1, 200, at = 9)
+        assertEquals(2, db.catalog().lastWatchedSeries(1, listOf(1, 2)))
+        assertNull("another profile", db.catalog().lastWatchedSeries(2, listOf(1, 2)))
         db.close()
     }
 }

@@ -1,5 +1,29 @@
 package nl.jordy.iptv.ui.live
 
+import nl.jordy.iptv.ui.components.ChannelLogos
+import nl.jordy.iptv.ui.components.ignoreHeldKey
+import kotlinx.coroutines.delay
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
+import androidx.compose.foundation.ExperimentalFoundationApi
+import nl.jordy.iptv.ui.components.categoryTags
+import nl.jordy.iptv.ui.components.rowsUnderText
+import nl.jordy.iptv.ui.components.popupPanel
+import nl.jordy.iptv.ui.components.OverPicture
+import nl.jordy.iptv.ui.components.GridGap
+import nl.jordy.iptv.ui.components.Chip
+import nl.jordy.iptv.ui.components.ChannelCard
+import nl.jordy.iptv.data.repo.ChannelLineup
+import nl.jordy.iptv.data.repo.ChannelLineup.Companion.of
+import nl.jordy.iptv.data.repo.ChannelMerge
+import nl.jordy.iptv.data.xtream.ContentType
 import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
@@ -13,7 +37,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.ui.text.style.TextOverflow
 import nl.jordy.iptv.data.xtream.EpgEntry
-import nl.jordy.iptv.ui.components.CategoryList
 import nl.jordy.iptv.ui.components.creditsLine
 import nl.jordy.iptv.ui.components.episodeLine
 import nl.jordy.iptv.ui.components.factsLine
@@ -32,6 +55,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -74,7 +98,11 @@ import nl.jordy.iptv.ui.favorites.GuidePickDialog
 import nl.jordy.iptv.data.profile.ProfileRepository
 import nl.jordy.iptv.data.settings.filteredBy
 import nl.jordy.iptv.ui.PlayerRoute
-import nl.jordy.iptv.ui.components.ChannelTile
+import nl.jordy.iptv.ui.components.ChannelTexts
+import nl.jordy.iptv.ui.components.LocalSpotlight
+import nl.jordy.iptv.ui.components.Spotlight
+import nl.jordy.iptv.ui.components.SpotlightText
+import nl.jordy.iptv.ui.components.spot
 import nl.jordy.iptv.ui.components.ListItemSurface
 import nl.jordy.iptv.ui.components.filterToggle
 import nl.jordy.iptv.data.settings.FilteredCategories
@@ -91,8 +119,6 @@ import nl.jordy.iptv.ui.theme.FocusFill
 import nl.jordy.iptv.ui.theme.SurfaceRaised
 import javax.inject.Inject
 import nl.jordy.iptv.data.db.ReminderEntity
-import nl.jordy.iptv.data.epg.EpgGuide
-import kotlinx.coroutines.flow.first
 import android.view.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -120,7 +146,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.produceState
 import nl.jordy.iptv.ui.home.whenLabel
-import nl.jordy.iptv.data.settings.CategoryGroups
 import nl.jordy.iptv.data.repo.FollowRepository
 import androidx.compose.ui.Alignment
 
@@ -131,7 +156,8 @@ class LiveViewModel @Inject constructor(
     private val epg: EpgRepository,
     private val guides: GuideRepository,
     private val follows: FollowRepository,
-    private val guideStore: EpgGuide,
+    channelLineup: ChannelLineup,
+    private val channelTexts: ChannelTexts,
 ) : ViewModel() {
     private val dao = db.catalog()
     private val showAll = MutableStateFlow(false)
@@ -140,24 +166,28 @@ class LiveViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
     val categories = filtered.map { it?.shown }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
-    /** The category list: pinned ones on their own panel on top (A–Z), the rest in the provider's order. */
-    val sections = combine(categories, profiles.pinned) { cats, pins ->
-        cats?.let { all ->
-            val pinned = all.filter { CategoryGroups.pinKey(it) in pins }
-            if (pinned.isEmpty()) listOf<Pair<String?, List<CategoryEntity>>>(null to all)
-            else CategoryGroups.group(pinned, pins).map { it.kind.title to it.categories } + listOf(null to (all - pinned.toSet()))
-        }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    private val lineup = channelLineup.channels.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
-    /** Long-press or Menu on a category: pin it to the top for this profile, or unpin it. */
-    fun togglePin(id: String) = viewModelScope.launch {
-        val cat = categories.value?.firstOrNull { it.id == id } ?: return@launch
-        val key = CategoryGroups.pinKey(cat)
-        val pinning = key !in profiles.pinned.first()
-        profiles.togglePinned(key)
-        // A newly pinned category joins the guide (and so reminders) right away, not after tomorrow's refresh.
-        if (pinning) guideStore.refresh()
-    }
+    /** Per channel in "Alle zenders", all its versions: for the count, and so a heart on any of them counts. */
+    val versions = lineup.map { l -> l.orEmpty().associate { c -> c.channel.streamId to c.versions.map { it.streamId } } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
+    /**
+     * "Alle zenders", the profile's own guides and the themes first: every channel once. Below them the
+     * provider's own categories, under "Per aanbieder".
+     */
+    val sections = combine(categories, lineup, guides.guides) { cats, all, own ->
+        if (all == null || cats == null) return@combine null
+        if (all.isEmpty()) return@combine listOf<Pair<String?, List<CategoryEntity>>>(null to cats)
+        fun entry(id: String, name: String) = CategoryEntity(ContentType.LIVE, id, name, 0, 0)
+        val filled = own.filter { it.channels.isNotEmpty() }
+        // Always there, also next to an own guide called "Sport": that one hid ESPN and Ziggo Sport.
+        val themes = ChannelMerge.themes.filter { t -> all.of(t).size >= 3 }
+        val merged = listOf(entry(PlayerRoute.lineupCategory(), "Alle zenders")) +
+            filled.map { entry(PlayerRoute.guideCategory(it.id), it.name) } +
+            themes.map { entry(PlayerRoute.lineupCategory(it), it) }
+        listOf(null to merged, PROVIDERS to cats)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     /** What's on a channel from now on, for the guide panel. */
     suspend fun guide(streamId: Int): List<EpgEntry> = epg.schedule(streamId)
@@ -184,14 +214,25 @@ class LiveViewModel @Inject constructor(
     private val explicitCategory = MutableStateFlow<String?>(null)
 
     /** The category whose channels are shown: the one last focused, else the first. Survives navigating to the player. */
-    val selected = combine(explicitCategory, categories) { picked, cats ->
+    val selected = combine(explicitCategory, sections) { picked, s ->
+        val cats = s?.flatMap { it.second }
         // A profile switch can hide the picked category; fall back to the first one then.
         picked?.takeIf { id -> cats?.any { it.id == id } == true } ?: cats?.firstOrNull()?.id
     }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     @OptIn(ExperimentalCoroutinesApi::class)
     val channels: Flow<PagingData<LiveChannelEntity>> = selected.filterNotNull().flatMapLatest { id ->
-        Pager(PagingConfig(pageSize = 40, prefetchDistance = 20)) { dao.livePaged(id) }.flow
+        val theme = PlayerRoute.lineupTheme(id)
+        val guide = PlayerRoute.guideId(id)
+        when {
+            theme != null -> lineup.filterNotNull().map { l -> PagingData.from(l.of(theme).map { it.channel }) }
+            guide != null -> guides.guides.map { g ->
+                val ids = g.firstOrNull { it.id == guide }?.channels.orEmpty().map { it.streamId }
+                val byId = dao.liveByIds(ids).associateBy { it.streamId }
+                PagingData.from(ids.mapNotNull { byId[it] })
+            }
+            else -> Pager(PagingConfig(pageSize = 40, prefetchDistance = 20)) { dao.livePaged(id) }.flow
+        }
     }.cachedIn(viewModelScope)
 
     /** Channels in any of the profile's guides: they get the heart. */
@@ -204,68 +245,105 @@ class LiveViewModel @Inject constructor(
 
     fun select(categoryId: String) { explicitCategory.value = categoryId }
 
-    suspend fun nowAndNext(streamId: Int) = epg.nowAndNext(streamId)
+    /** What Up/Down zap through: the list the channel was picked from. */
+    fun zapCategory(c: LiveChannelEntity): String =
+        selected.value?.takeIf { PlayerRoute.lineupTheme(it) != null || PlayerRoute.guideId(it) != null } ?: c.categoryId
 
-    /** Long-press with one guide (or none yet): straight in or out of it. With more, the screen asks which. */
-    fun toggleInOnlyGuide(c: LiveChannelEntity) = viewModelScope.launch { guides.toggleInOnlyGuide(c.streamId, c.name, c.logoUrl) }
+    suspend fun nowAndNext(streamId: Int) = epg.nowAndNext(streamId)
+    suspend fun spotlight(c: LiveChannelEntity): Spotlight {
+        // Only "Alle zenders" and its themes stand for more versions of a channel than the one shown.
+        val count = if (PlayerRoute.lineupTheme(selected.value) != null) versions.value[c.streamId]?.size ?: 1 else 1
+        val extra = listOfNotNull(bestQuality(c.badges.split(",")), "$count versies".takeIf { count > 1 }).joinToString(" · ")
+        return channelTexts.channel(c.streamId, c.name, c.logoUrl, nextFirst = true, extra = extra)
+    }
+
+    /** Favourite with one guide (or none yet): straight in or out of it. With more, the screen asks which. */
+    fun toggleInOnlyGuide(c: LiveChannelEntity) = viewModelScope.launch {
+        // Another version may be the one in the guide: then that one goes out, instead of the channel in twice.
+        val id = versions.value[c.streamId]?.firstOrNull { it in favorites.value } ?: c.streamId
+        guides.toggleInOnlyGuide(id, c.name, c.logoUrl)
+    }
 
     fun toggleIn(g: Guide, c: LiveChannelEntity) = viewModelScope.launch { guides.toggle(g.id, c.streamId, c.name, c.logoUrl) }
 }
 
-/**
- * Categories on the left, channels on the right (TiviMate pattern). Focusing a category shows its
- * channels; right moves into them. From launch: right, OK = a channel playing in two clicks.
- */
-@OptIn(ExperimentalComposeUiApi::class)
+/** What holding OK on a channel offers; only what works for that channel. */
+internal enum class ChannelOption { WATCH, FROM_START, GUIDE, FAVORITE }
+
+internal fun channelOptions(archive: Boolean, guide: Boolean, onNow: Boolean): List<ChannelOption> = buildList {
+    add(ChannelOption.WATCH)
+    // Without a guide BUIS doesn't know where the programme started.
+    if (archive && onNow) add(ChannelOption.FROM_START)
+    if (guide) add(ChannelOption.GUIDE)
+    add(ChannelOption.FAVORITE)
+}
+
+/** Films and Series, but with channels: what's on on top, the lists as filters, a card per channel. OK plays, holding OK gives the rest. */
+@OptIn(ExperimentalComposeUiApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun LiveScreen(onPlay: (PlayerRoute) -> Unit, vm: LiveViewModel = hiltViewModel()) {
     val categories by vm.categories.collectAsStateWithLifecycle()
     val sections by vm.sections.collectAsStateWithLifecycle()
-    var guideFor by remember { mutableStateOf<LiveChannelEntity?>(null) }
-    val scope = rememberCoroutineScope()
-    var pickGuideFor by remember { mutableStateOf<LiveChannelEntity?>(null) }
     val guides by vm.guideList.collectAsStateWithLifecycle()
     val filtered by vm.filtered.collectAsStateWithLifecycle()
     val selected by vm.selected.collectAsStateWithLifecycle()
     val favorites by vm.favorites.collectAsStateWithLifecycle()
+    val versions by vm.versions.collectAsStateWithLifecycle()
     val channels = vm.channels.collectAsLazyPagingItems()
-    val categoryFocus = remember { FocusRequester() }
-    val channelFocus = remember { FocusRequester() }
-    var channelsHaveFocus by remember { mutableStateOf(false) }
-    var focusedChannel by remember { mutableStateOf<LiveChannelEntity?>(null) }
+    var optionsFor by remember { mutableStateOf<LiveChannelEntity?>(null) }
+    var guideFor by remember { mutableStateOf<LiveChannelEntity?>(null) }
+    var pickGuideFor by remember { mutableStateOf<LiveChannelEntity?>(null) }
+    var pickProvider by remember { mutableStateOf(false) }
+    val chips = remember { FocusRequester() }
+    var gridHasFocus by remember { mutableStateOf(false) }
 
-    // Inside the channel list, Back first returns to the categories; the shell handles the next Back.
-    BackHandler(enabled = channelsHaveFocus) { categoryFocus.requestFocus() }
+    // Inside the grid, Back first returns to the filters; the shell handles the next Back.
+    BackHandler(enabled = gridHasFocus) { chips.requestFocus() }
 
     val cats = categories
-    if (cats == null) return
+    val lists = sections
+    if (cats == null || lists == null) return
     if (cats.isEmpty()) {
         Text("Geen zenders gevonden bij deze provider.", style = MaterialTheme.typography.bodyLarge, color = TextSecondary)
         return
     }
+    fun isFavorite(c: LiveChannelEntity) = c.streamId in favorites || versions[c.streamId].orEmpty().any { it in favorites }
+    fun play(c: LiveChannelEntity, fromStart: Boolean = false) {
+        vm.lastChannel = c.streamId
+        onPlay(PlayerRoute(PlayerRoute.Kind.LIVE, c.streamId, c.name, categoryId = vm.zapCategory(c), fromStart = fromStart))
+    }
 
-    Row(Modifier.fillMaxSize()) {
-        CategoryList(
-            sections = sections ?: listOf(null to cats),
-            selected = selected,
-            onFocus = vm::select,
-            onClick = { channelFocus.requestFocus() },
-            filter = filtered,
-            onToggleFilter = vm::toggleShowAll,
-            onLongClick = vm::togglePin,
-            modifier = Modifier.width(208.dp).fillMaxHeight().focusRequester(categoryFocus),
-        )
-        Column(Modifier.padding(start = 16.dp).fillMaxSize()) {
-        // "Straks" and the time slot of the focused channel, in a fixed strip: rows never grow.
-        NowNextStrip(focusedChannel?.takeIf { channelsHaveFocus }, vm::nowAndNext, guideHint = true)
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .focusRequester(channelFocus)
-                .focusRestorer()
-                .onFocusChanged { channelsHaveFocus = it.hasFocus },
-            contentPadding = PaddingValues(top = 4.dp, bottom = 48.dp, start = 4.dp, end = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+    // Another list starts at the top; coming back from the player keeps the place.
+    val state = rememberSaveable(selected, saver = LazyGridState.Saver) { LazyGridState() }
+    var picked by remember { mutableStateOf(false) }
+    // From the rail you land on the filters; back from the player on the channel, which this rule would overrule.
+    val entry = if (vm.lastChannel != null) FocusRequester.Default else chips
+    Column(Modifier.fillMaxSize().focusRestorer(entry).focusGroup()) {
+        // Never an empty space on top: until a card has focus it shows the first channel of the list.
+        val spotlight = LocalSpotlight.current
+        val first = if (channels.itemCount > 0) channels.peek(0) else null
+        LaunchedEffect(selected, first?.streamId) {
+            // The old list is still there for a moment, and the grid would follow its first channel down the new one.
+            if (picked) state.scrollToItem(0)
+            // Back from the player: its card takes focus in a moment and shows itself.
+            if (vm.lastChannel != null) delay(600)
+            if (!gridHasFocus && first != null) spotlight.show("channel/${first.streamId}") { vm.spotlight(first) }
+        }
+        SpotlightText(spotlight.current)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            ListChips(lists, selected, { picked = true; vm.select(it) }, onPickProvider = { pickProvider = true }, Modifier.weight(1f).focusRequester(chips))
+            Text(
+                if (gridHasFocus) "OK vasthouden: opties" else if (channels.itemCount == 1) "1 zender" else "${channels.itemCount} zenders",
+                style = MaterialTheme.typography.labelLarge.copy(shadow = OverPicture), color = TextSecondary, modifier = Modifier.padding(horizontal = 16.dp),
+            )
+        }
+        CompositionLocalProvider(LocalBringIntoViewSpec provides rowsUnderText(16.dp)) { LazyVerticalGrid(
+            columns = GridCells.Fixed(5),
+            state = state,
+            modifier = Modifier.fillMaxSize().onFocusChanged { gridHasFocus = it.hasFocus; if (it.hasFocus) picked = false }.focusRestorer(),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 48.dp),
+            horizontalArrangement = Arrangement.spacedBy(GridGap),
+            verticalArrangement = Arrangement.spacedBy(GridGap),
         ) {
             items(channels.itemCount, key = channels.itemKey { "${it.categoryId}/${it.streamId}" }) { index ->
                 val channel = channels[index] ?: return@items
@@ -275,34 +353,35 @@ fun LiveScreen(onPlay: (PlayerRoute) -> Unit, vm: LiveViewModel = hiltViewModel(
                     // One-shot: only right after returning from the player, never when switching tabs.
                     if (vm.lastChannel == channel.streamId) {
                         vm.lastChannel = null
+                        // "Alle zenders" is there on the first frame, before the screen gives focus to the filters: go after it.
+                        repeat(2) { withFrameNanos { } }
                         runCatching { itemFocus.requestFocus() }
                     }
                 }
-                ChannelTile(
+                ChannelCard(
                     name = channel.name,
-                    logoUrl = channel.logoUrl,
-                    number = index + 1,
-                    now = now,
-                    favorite = channel.streamId in favorites,
-                    quality = bestQuality(channel.badges.split(",")),
-                    catchup = channel.hasArchive,
-                    onClick = {
-                        vm.lastChannel = channel.streamId
-                        onPlay(PlayerRoute(PlayerRoute.Kind.LIVE, channel.streamId, channel.name, categoryId = channel.categoryId))
-                    },
-                    onLongClick = { if (guides.size > 1) pickGuideFor = channel else vm.toggleInOnlyGuide(channel) },
-                    modifier = Modifier.focusRequester(itemFocus).onFocusChanged { if (it.isFocused) focusedChannel = channel }
-                        // Right on a channel: its guide, to scroll through what's on later. A channel
-                        // without a guide opens nothing: an empty panel is only something to close again.
-                        .onPreviewKeyEvent { e ->
-                            if (e.type == KeyEventType.KeyDown && e.key.nativeKeyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
-                                scope.launch { if (vm.guide(channel.streamId).isNotEmpty()) guideFor = channel }
-                                true
-                            } else false
-                        },
+                    providerLogo = channel.logoUrl,
+                    line = now?.title,
+                    progress = now?.progress(),
+                    imageUrl = now?.imageUrl,
+                    onClick = { play(channel) },
+                    favorite = isFavorite(channel),
+                    onLongClick = { optionsFor = channel },
+                    modifier = Modifier.fillMaxWidth().focusRequester(itemFocus).spot("channel/${channel.streamId}", now?.imageUrl ?: ChannelLogos.of(channel.name, channel.logoUrl)) { vm.spotlight(channel) },
                 )
             }
-        }
+        } }
+    }
+    if (pickProvider) ProviderDialog(lists.last().second, selected, filtered, vm::toggleShowAll, onPick = { picked = true; vm.select(it); pickProvider = false }, onDismiss = { pickProvider = false })
+    optionsFor?.let { ch ->
+        OptionsDialog(ch, isFavorite(ch), vm::guide, onDismiss = { optionsFor = null }) { option ->
+            optionsFor = null
+            when (option) {
+                ChannelOption.WATCH -> play(ch)
+                ChannelOption.FROM_START -> play(ch, fromStart = true)
+                ChannelOption.GUIDE -> guideFor = ch
+                ChannelOption.FAVORITE -> if (guides.size > 1) pickGuideFor = ch else vm.toggleInOnlyGuide(ch)
+            }
         }
     }
     pickGuideFor?.let { ch ->
@@ -316,11 +395,7 @@ fun LiveScreen(onPlay: (PlayerRoute) -> Unit, vm: LiveViewModel = hiltViewModel(
             load = vm::guide,
             followed = terms,
             reminders = reminders,
-            onWatch = {
-                guideFor = null
-                vm.lastChannel = ch.streamId
-                onPlay(PlayerRoute(PlayerRoute.Kind.LIVE, ch.streamId, ch.name, categoryId = ch.categoryId))
-            },
+            onWatch = { guideFor = null; play(ch) },
             onToggleReminder = { vm.toggleReminder(ch, it) },
             onToggleFollow = vm::toggleFollow,
             onDismiss = { guideFor = null },
@@ -328,43 +403,72 @@ fun LiveScreen(onPlay: (PlayerRoute) -> Unit, vm: LiveViewModel = hiltViewModel(
     }
 }
 
-/** Two lines above the channel list: the focused channel's programme now, and what's next. */
+/** "Alle zenders · Mijn zenders · Kids … · Per aanbieder"; the last opens the provider's own long list and carries the name of what was picked there. */
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
-private fun NowNextStrip(channel: LiveChannelEntity?, load: suspend (Int) -> Pair<EpgEntry?, EpgEntry?>, guideHint: Boolean = false) {
-    val fmt = remember { DateTimeFormatter.ofPattern("HH:mm").withZone(ZoneId.systemDefault()) }
-    fun time(sec: Long) = fmt.format(Instant.ofEpochSecond(sec))
-    val (now, next) = if (channel != null) rememberNowAndNext(channel.streamId, load) else null to null
-    Column(Modifier.fillMaxWidth().height(44.dp).padding(start = 12.dp, top = 2.dp)) {
-        when {
-            channel == null -> Text("Kies een zender", style = MaterialTheme.typography.bodyLarge, color = TextSecondary)
-            now == null && next == null -> Text(channel.name, style = MaterialTheme.typography.titleMedium, maxLines = 1)
-            else -> {
-                Text(
-                    now?.let { "${time(it.start)}–${time(it.stop)}  ${it.title}" } ?: channel.name,
-                    style = MaterialTheme.typography.titleMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+private fun ListChips(sections: List<Pair<String?, List<CategoryEntity>>>, selected: String?, onPick: (String) -> Unit, onPickProvider: () -> Unit, modifier: Modifier) {
+    val on = remember { FocusRequester() }
+    // Without "Alle zenders" there is one section: the provider's.
+    val own = if (sections.size > 1) sections.first().second else emptyList()
+    val picked = sections.last().second.firstOrNull { it.id == selected }
+    LazyRow(
+        modifier = modifier.focusRestorer(on),
+        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        items(own, key = { it.id }) { c -> Chip(c.name, c.id == selected, if (c.id == selected) Modifier.focusRequester(on) else Modifier) { onPick(c.id) } }
+        item(key = "provider") { Chip(picked?.name ?: PROVIDERS, picked != null, if (picked != null) Modifier.focusRequester(on) else Modifier, onClick = onPickProvider) }
+    }
+}
+
+/** The provider's own lists. Focus starts on the one that's on. */
+@Composable
+private fun ProviderDialog(categories: List<CategoryEntity>, selected: String?, filter: FilteredCategories?, onToggleFilter: () -> Unit, onPick: (String) -> Unit, onDismiss: () -> Unit) {
+    val current = remember { FocusRequester() }
+    val start = remember { categories.indexOfFirst { it.id == selected }.coerceAtLeast(0) }
+    Dialog(onDismissRequest = onDismiss) {
+        LazyColumn(
+            Modifier.popupPanel().padding(24.dp).width(420.dp).heightIn(max = 440.dp),
+            state = rememberLazyListState(start),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            itemsIndexed(categories, key = { _, c -> c.id }) { i, c ->
+                ListItemSurface(c.name, selected = c.id == selected, onClick = { onPick(c.id) }, tags = categoryTags(c.badges), modifier = if (i == start) Modifier.focusRequester(current) else Modifier)
+            }
+            filterToggle(filter, onToggleFilter)
+        }
+    }
+    LaunchedEffect(Unit) { runCatching { current.requestFocus() } }
+}
+
+@Composable
+private fun OptionsDialog(channel: LiveChannelEntity, favorite: Boolean, load: suspend (Int) -> List<EpgEntry>, onDismiss: () -> Unit, onPick: (ChannelOption) -> Unit) {
+    val guide by produceState<List<EpgEntry>?>(null, channel.streamId) { value = load(channel.streamId) }
+    // Complete at once: a row that slips in later moves the one you were about to press.
+    val programmes = guide ?: return
+    val first = remember { FocusRequester() }
+    val now = System.currentTimeMillis() / 1000
+    Dialog(onDismissRequest = onDismiss) {
+        Column(Modifier.ignoreHeldKey().popupPanel().padding(20.dp).width(320.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(channel.name, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 14.dp, bottom = 6.dp))
+            channelOptions(channel.hasArchive, programmes.isNotEmpty(), programmes.any { now in it.start until it.stop }).forEach { o ->
+                ListItemSurface(
+                    when (o) {
+                        ChannelOption.WATCH -> "Kijken"
+                        ChannelOption.FROM_START -> "Vanaf het begin"
+                        ChannelOption.GUIDE -> "Gids van deze zender"
+                        ChannelOption.FAVORITE -> if (favorite) "Favoriet aanpassen" else "Favoriet maken"
+                    },
+                    selected = false, onClick = { onPick(o) }, modifier = if (o == ChannelOption.WATCH) Modifier.focusRequester(first) else Modifier,
                 )
-                next?.let {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            "Straks ${time(it.start)}  ${it.title}",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = TextSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false),
-                        )
-                        if (guideHint) {
-                            androidx.tv.material3.Icon(Icons.Filled.KeyboardArrowRight, contentDescription = null, tint = TextSecondary, modifier = Modifier.padding(start = 16.dp).size(18.dp))
-                            Text("gids", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
-                        }
-                    }
-                }
             }
         }
     }
+    LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
 }
+
+/** The provider's own lists, behind one filter. */
+private const val PROVIDERS = "Per aanbieder"
 
 /**
  * One channel's guide on the right, from now on. The focused programme shows its description, so you
@@ -461,8 +565,9 @@ private fun GuideRow(
         onLongClick = onLongClick,
         modifier = modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused },
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.02f),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
         colors = Focus.bar(container = if (running) SurfaceRaised else Color.Transparent),
+        border = Focus.outline(),
     ) {
         Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {

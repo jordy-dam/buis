@@ -1,14 +1,12 @@
 package nl.jordy.iptv.data.repo
 
 import android.content.Context
-import androidx.paging.PagingSource
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.runBlocking
 import nl.jordy.iptv.data.db.AppDatabase
 import nl.jordy.iptv.data.db.MovieEntity
 import nl.jordy.iptv.data.db.MovieInfoEntity
-import nl.jordy.iptv.data.db.MovieTile
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -30,11 +28,8 @@ class FilmFilterQueryTest {
         db.movieInfo().upsert(MovieInfoEntity(3, "Thriller", null, null, null, null, 1, durationSecs = 95 * 60))
         db.movieInfo().upsert(MovieInfoEntity(4, "Drama", null, null, null, null, 1, durationSecs = 90 * 60))
 
-        fun ids(chip: String?, maxSecs: Int): List<Int> {
-            val p = FilmFilters.slots(chip)
-            val source = dao.movieTilesFiltered("c", chip != null, p[0], p[1], p[2], p[3], p[4], p[5], maxSecs)
-            return runBlocking { (source.load(PagingSource.LoadParams.Refresh(null, 50, false)) as PagingSource.LoadResult.Page<Int, MovieTile>).data.map { it.movie.streamId } }
-        }
+        val titles = VodCatalog.titles(dao.movieRows(listOf("c")), mapOf("c" to "BIOSCOOP"))
+        fun ids(chip: String?, maxSecs: Int) = VodCatalog.filter(titles, null, emptyList(), chip, maxSecs).map { it.id }.sorted()
 
         assertEquals("Licht in both spellings", listOf(1, 2), ids("Licht", 0))
         assertEquals(listOf(3), ids("Spannend", 0))

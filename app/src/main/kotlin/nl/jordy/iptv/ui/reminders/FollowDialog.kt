@@ -75,8 +75,9 @@ internal fun FollowDialog(
                         onClick = { onRemove(term) },
                         modifier = Modifier.fillMaxWidth(),
                         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
-                        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.02f),
+                        scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
                         colors = Focus.bar(container = Color.Transparent),
+                        border = Focus.outline(),
                     ) {
                         Column(Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
                             Text(term, style = MaterialTheme.typography.titleMedium)

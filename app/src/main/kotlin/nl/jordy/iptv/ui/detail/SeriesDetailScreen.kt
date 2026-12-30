@@ -1,5 +1,10 @@
 package nl.jordy.iptv.ui.detail
 
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import nl.jordy.iptv.data.repo.MovieVersions
 import nl.jordy.iptv.ui.components.FavoriteButton
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -62,35 +67,57 @@ import nl.jordy.iptv.ui.components.ListItemSurface
 import nl.jordy.iptv.ui.components.PrimaryButton
 import nl.jordy.iptv.ui.components.ProgressBar
 import nl.jordy.iptv.ui.components.SecondaryButton
+import nl.jordy.iptv.ui.components.glowOnFocus
 import nl.jordy.iptv.ui.components.lastInRow
 import nl.jordy.iptv.ui.player.formatTime
 import nl.jordy.iptv.ui.theme.SurfaceColor
 import nl.jordy.iptv.ui.theme.TextSecondary
 import javax.inject.Inject
 
+@OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class SeriesDetailViewModel @Inject constructor(
     savedState: SavedStateHandle,
     private val db: AppDatabase,
     private val library: LibraryRepository,
 ) : ViewModel() {
-    val seriesId = savedState.toRoute<SeriesDetailRoute>().seriesId
+    private val opened = savedState.toRoute<SeriesDetailRoute>().seriesId
 
+    /** The same series at other services or in another quality; one entry when there's only one. */
+    val versions = MutableStateFlow<List<Version>>(emptyList())
+    /** "Netflix", "Videoland"; empty when the provider only lists it under a genre. */
+    val services = MutableStateFlow<List<String>>(emptyList())
+    /** The version the episodes, the heart and the check refer to. */
+    val selected = MutableStateFlow(opened)
     val series = MutableStateFlow<SeriesEntity?>(null)
     val info = MutableStateFlow<SeriesInfo?>(null)
     val loading = MutableStateFlow(true)
-    val episodes = library.episodes(seriesId).stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    val episodes = selected.flatMapLatest { library.episodes(it) }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val positions = library.positions(ContentType.SERIES).map { list -> list.associateBy { it.itemId } }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
-    val isFavorite = library.isFavorite(ContentType.SERIES, seriesId).stateIn(viewModelScope, SharingStarted.Eagerly, false)
+    val isFavorite = selected.flatMapLatest { library.isFavorite(ContentType.SERIES, it) }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     init {
-        viewModelScope.launch { series.value = db.catalog().series(seriesId) }
         viewModelScope.launch {
-            info.value = library.refreshSeries(seriesId)
-            loading.value = false
+            val s = db.catalog().series(opened)
+            series.value = s
+            val rows = s?.let { library.seriesVersions(it) }.orEmpty()
+            if (s != null) services.value = library.services(ContentType.SERIES, s.categoryId, rows.map { it.categoryId })
+            val categories = db.catalog().seriesCategories().first().associateBy { it.id }
+            versions.value = rows.zip(MovieVersions.seriesLabels(rows, categories)) { r, label -> Version(r.seriesId, label) }
+            // Start on the version watched last, else the one that was opened.
+            if (rows.size > 1) library.lastWatchedSeries(rows.map { it.seriesId })?.let { selected.value = it }
+            selected.collectLatest { id ->
+                loading.value = true
+                info.value = null
+                series.value = db.catalog().series(id) ?: s
+                info.value = library.refreshSeries(id)
+                loading.value = false
+            }
         }
     }
+
+    fun select(seriesId: Int) { selected.value = seriesId }
 
     fun toggleFavorite() = viewModelScope.launch {
         val s = series.value ?: return@launch
@@ -98,7 +125,7 @@ class SeriesDetailViewModel @Inject constructor(
     }
 
     /** The check button: every episode seen, or none. */
-    fun setWatched(watched: Boolean) = viewModelScope.launch { library.setSeriesWatched(seriesId, watched) }
+    fun setWatched(watched: Boolean) = viewModelScope.launch { library.setSeriesWatched(selected.value, watched) }
 
     /** Long OK on an episode tile. */
     fun setEpisodeWatched(episodeId: Int, watched: Boolean) = viewModelScope.launch { library.setEpisodeWatched(episodeId, watched) }
@@ -123,12 +150,16 @@ fun SeriesDetailScreen(onPlay: (PlayerRoute) -> Unit, vm: SeriesDetailViewModel 
     val episodes by vm.episodes.collectAsStateWithLifecycle()
     val positions by vm.positions.collectAsStateWithLifecycle()
     val favorite by vm.isFavorite.collectAsStateWithLifecycle()
+    val versions by vm.versions.collectAsStateWithLifecycle()
+    val services by vm.services.collectAsStateWithLifecycle()
+    val selected by vm.selected.collectAsStateWithLifecycle()
+    var pickVersion by remember { mutableStateOf(false) }
     val s = series ?: return
 
     val seasons = episodes.map { it.season }.distinct().sorted()
     val watched = nl.jordy.iptv.ui.components.LocalWatchedFilms.current
     val next = nextUp(episodes, positions, watched.episodes)
-    var season by rememberSaveable { mutableStateOf<Int?>(null) }
+    var season by rememberSaveable(selected) { mutableStateOf<Int?>(null) }
     val shownSeason = season ?: next?.season ?: seasons.firstOrNull()
     val primary = remember { FocusRequester() }
     LaunchedEffect(next != null) { if (next != null) runCatching { primary.requestFocus() } }
@@ -141,6 +172,7 @@ fun SeriesDetailScreen(onPlay: (PlayerRoute) -> Unit, vm: SeriesDetailViewModel 
         backdropUrl = info?.backdropUrl ?: s.backdropUrl,
         facts = facts(s.year, s.rating, info?.genre ?: s.genre, null) +
             listOfNotNull(seasons.size.takeIf { it > 0 }?.let { if (it == 1) "1 seizoen" else "$it seizoenen" }),
+        services = services,
         plot = info?.plot ?: s.plot,
         actions = {
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -156,6 +188,10 @@ fun SeriesDetailScreen(onPlay: (PlayerRoute) -> Unit, vm: SeriesDetailViewModel 
                     Text("Afleveringen laden…", style = MaterialTheme.typography.bodyLarge, color = TextSecondary)
                 } else {
                     Text("Geen afleveringen beschikbaar.", style = MaterialTheme.typography.bodyLarge, color = TextSecondary)
+                }
+                // The same series somewhere else: one button next to Play, the choices in a list, like films.
+                versions.firstOrNull { it.streamId == selected }?.takeIf { versions.size > 1 }?.let {
+                    SecondaryButton("${it.label.language} · ${versions.size} versies", { pickVersion = true })
                 }
                 FavoriteButton(favorite, vm::toggleFavorite)
                 // Every episode seen, or none; only once BUIS knows the episodes.
@@ -197,6 +233,9 @@ fun SeriesDetailScreen(onPlay: (PlayerRoute) -> Unit, vm: SeriesDetailViewModel 
             }
         },
     )
+    if (pickVersion) {
+        VersionDialog(versions, selected, onPick = { vm.select(it); pickVersion = false }, onDismiss = { pickVersion = false })
+    }
 }
 
 /** Long OK marks the episode seen, or not seen again. */
@@ -206,10 +245,10 @@ private fun EpisodeCard(e: EpisodeEntity, position: PlaybackPositionEntity?, wat
         Card(
             onClick = onClick,
             onLongClick = onLongClick,
-            modifier = Modifier.width(200.dp).lastInRow(isLast).aspectRatio(16f / 9f),
+            modifier = Modifier.glowOnFocus(e.imageUrl).width(200.dp).lastInRow(isLast).aspectRatio(16f / 9f),
             shape = CardDefaults.shape(RoundedCornerShape(10.dp)),
-            scale = CardDefaults.scale(focusedScale = Focus.SCALE),
-            border = CardDefaults.border(focusedBorder = Focus.border),
+            scale = CardDefaults.scale(focusedScale = 1f),
+            border = CardDefaults.border(focusedBorder = Focus.none),
             colors = CardDefaults.colors(containerColor = SurfaceColor),
         ) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

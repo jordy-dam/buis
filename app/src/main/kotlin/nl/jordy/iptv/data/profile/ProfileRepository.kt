@@ -137,17 +137,6 @@ class ProfileRepository @Inject constructor(
     suspend fun setLook(look: Int) = updateCurrent { it.copy(look = look) }
     suspend fun setCar(car: Int) = updateCurrent { it.copy(car = car) }
 
-    /** What the active profile pinned in Films and Series. */
-    val pinned: Flow<Set<String>> = current.filterNotNull().map { it.pinnedSet() }.distinctUntilChanged()
-
-    /** Pins a category for the active profile, or unpins it when it was pinned. */
-    suspend fun togglePinned(key: String) = updateCurrent { p ->
-        val set = p.pinnedSet()
-        p.copy(pinnedCategories = (if (key in set) set - key else set + key).sorted().joinToString(","))
-    }
-
-    private fun ProfileEntity.pinnedSet() = pinnedCategories.split(',').filter { it.isNotBlank() }.toSet()
-
     private suspend fun updateCurrent(change: (ProfileEntity) -> ProfileEntity) = update(change)
 
     /**

@@ -109,4 +109,13 @@ class FollowMatchesTest {
         assertEquals("left alone: a second chance at the start", Moment.STARTED, FollowMatches.due(listOf(m), atStart, ignored)?.moment)
         assertNull("but not the 5-minute one again", FollowMatches.due(listOf(m), now + 30, ignored))
     }
+
+    /** A programme of this afternoon stood first under "Nu op tv" (2026-12-30). */
+    @Test
+    fun `only what has started counts as on now`() {
+        val m = FollowMatches.fold(listOf(row(1, start = now - 60), row(2, start = now), row(3, start = now + 3600)))
+        val (onAir, later) = FollowMatches.onAirAndLater(m, now)
+        assertEquals(listOf(1, 2), onAir.map { it.streamId })
+        assertEquals(listOf(3), later.map { it.streamId })
+    }
 }

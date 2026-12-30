@@ -50,7 +50,7 @@ class SubscriptionDataTest {
     private suspend fun household(): Long {
         profiles.ensureOne()
         val id = profiles.currentId()
-        profiles.togglePinned("MOVIE:12")
+        db.openHelper.writableDatabase.execSQL("UPDATE profile SET pinnedCategories = 'MOVIE:12'")
         db.favorites().upsert(FavoriteEntity(id, ContentType.LIVE, 101, "NPO 1", null, 1))
         db.playback().upsert(PlaybackPositionEntity(id, ContentType.MOVIE, 5001, 600_000, 6_000_000, 1))
         db.follows().upsert(FollowEntity(id, "Formule 1", 1))

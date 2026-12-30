@@ -31,6 +31,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import nl.jordy.iptv.ui.components.SpotlightBackdrop
 import coil3.compose.AsyncImage
 import nl.jordy.iptv.ui.theme.Background
 import nl.jordy.iptv.ui.theme.SafeArea
@@ -45,6 +46,8 @@ fun DetailScaffold(
     posterUrl: String?,
     backdropUrl: String?,
     facts: List<String>,
+    /** The services that have it ("Netflix"), as labels in front of the facts. */
+    services: List<String>,
     plot: String?,
     actions: @Composable () -> Unit,
     below: (@Composable ColumnScope.() -> Unit)? = null,
@@ -52,16 +55,7 @@ fun DetailScaffold(
     // A TV screen is only 540dp tall: with content below the hero, the hero has to shrink.
     val compact = below != null
     Box(Modifier.fillMaxSize().background(Background)) {
-        // A backdrop the provider lists but no longer has: the poster instead of an empty screen.
-        var broken by remember(backdropUrl) { mutableStateOf(false) }
-        (backdropUrl?.takeIf { !broken } ?: posterUrl)?.let {
-            AsyncImage(model = it, onError = { broken = true }, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(), alpha = 0.45f)
-        }
-        Box(
-            Modifier.fillMaxSize().background(
-                Brush.horizontalGradient(0f to Background, 0.55f to Background.copy(alpha = 0.75f), 1f to Color.Transparent),
-            ),
-        )
+        SpotlightBackdrop(backdropUrl, posterUrl, textOver = true)
         Column(Modifier.fillMaxSize().padding(SafeArea)) {
             Row(Modifier.fillMaxWidth()) {
                 Box(Modifier.width(if (compact) 120.dp else 220.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(12.dp)).background(SurfaceColor), contentAlignment = Alignment.Center) {
@@ -71,7 +65,14 @@ fun DetailScaffold(
                 Spacer(Modifier.width(40.dp))
                 Column(Modifier.width(820.dp), verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 14.dp)) {
                     Text(title, style = if (compact) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.displaySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    if (facts.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (facts.isNotEmpty() || services.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
+                        services.forEach {
+                            Text(
+                                it,
+                                style = MaterialTheme.typography.titleMedium,
+                                modifier = Modifier.padding(end = 10.dp).background(SurfaceColor, RoundedCornerShape(6.dp)).padding(horizontal = 10.dp, vertical = 3.dp),
+                            )
+                        }
                         facts.forEachIndexed { i, f ->
                             if (i > 0) Text("   ·   ", style = MaterialTheme.typography.titleMedium, color = TextSecondary)
                             if (f.startsWith(RATING_MARK)) {

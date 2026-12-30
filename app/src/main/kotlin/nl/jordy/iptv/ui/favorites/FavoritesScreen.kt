@@ -1,34 +1,44 @@
 package nl.jordy.iptv.ui.favorites
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
@@ -37,37 +47,51 @@ import androidx.lifecycle.viewModelScope
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.transformLatest
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import nl.jordy.iptv.data.repo.FilmSeriesOrder
 import kotlinx.coroutines.launch
+import nl.jordy.iptv.data.db.AppDatabase
 import nl.jordy.iptv.data.db.FavoriteEntity
 import nl.jordy.iptv.data.db.GuideChannelEntity
 import nl.jordy.iptv.data.repo.EpgRepository
+import nl.jordy.iptv.data.repo.FilmSeriesOrder
 import nl.jordy.iptv.data.repo.Guide
 import nl.jordy.iptv.data.repo.GuideRepository
 import nl.jordy.iptv.data.repo.LibraryRepository
 import nl.jordy.iptv.data.xtream.ContentType
 import nl.jordy.iptv.data.xtream.NameParser
 import nl.jordy.iptv.ui.PlayerRoute
-import nl.jordy.iptv.ui.components.ChannelTile
-import nl.jordy.iptv.ui.components.ListItemSurface
+import nl.jordy.iptv.ui.components.ChannelCard
+import nl.jordy.iptv.ui.components.ChannelLogos
+import nl.jordy.iptv.ui.components.ChannelTexts
+import nl.jordy.iptv.ui.components.Chip
 import nl.jordy.iptv.ui.components.GridGap
-import nl.jordy.iptv.ui.components.GridPosterTile
+import nl.jordy.iptv.ui.components.LocalSpotlight
+import nl.jordy.iptv.ui.components.LocalWatchedFilms
+import nl.jordy.iptv.ui.components.OverPicture
 import nl.jordy.iptv.ui.components.PosterTexts
-import nl.jordy.iptv.ui.vod.GridPosterWidth
-import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
+import nl.jordy.iptv.ui.components.PosterTile
+import nl.jordy.iptv.ui.components.Spotlight
+import nl.jordy.iptv.ui.components.SpotlightText
+import nl.jordy.iptv.ui.components.progress
 import nl.jordy.iptv.ui.components.rememberNowAndNext
+import nl.jordy.iptv.ui.components.rowsUnderText
+import nl.jordy.iptv.ui.components.spot
+import nl.jordy.iptv.ui.theme.BrandText
 import nl.jordy.iptv.ui.theme.TextSecondary
-import javax.inject.Inject
+import nl.jordy.iptv.ui.vod.FocusMemory
+import nl.jordy.iptv.ui.vod.GridPosterWidth
+import nl.jordy.iptv.ui.vod.returnsFrom
+import nl.jordy.iptv.ui.vod.titleCount
 
 private const val COLUMNS = 5
 
-/** What the left column of Favorieten can show on the right. */
+/** The lists of Favorieten, as filters above the cards. */
 sealed interface FavoritesEntry {
     data class OfGuide(val id: Long) : FavoritesEntry
     data class OfType(val type: ContentType) : FavoritesEntry
@@ -83,14 +107,24 @@ data class FavoritesState(val guides: List<Guide>, val movies: List<FavoriteEnti
 
 @HiltViewModel
 class FavoritesViewModel @Inject constructor(
+    private val db: AppDatabase,
     private val library: LibraryRepository,
     private val guides: GuideRepository,
     private val epg: EpgRepository,
     private val texts: PosterTexts,
+    private val channelTexts: ChannelTexts,
     private val series: FilmSeriesOrder,
 ) : ViewModel() {
-    suspend fun details(f: FavoriteEntity) = if (f.type == ContentType.MOVIE) texts.movie(f.itemId) else texts.series(f.itemId)
+    suspend fun spotlight(f: FavoriteEntity) = texts.byId(f.itemId, f.type == ContentType.SERIES, NameParser.parse(f.name).title, f.imageUrl)
+    suspend fun spotlight(c: GuideChannelEntity) = channelTexts.channel(c.streamId, NameParser.parse(c.name).title, c.logoUrl, nextFirst = true)
     suspend fun nowAndNext(streamId: Int) = epg.nowAndNext(streamId)
+
+    /** Terugkijken works for the channel and BUIS knows where the programme started. */
+    suspend fun fromStart(streamId: Int) =
+        db.catalog().liveByIds(listOf(streamId)).firstOrNull()?.hasArchive == true && epg.nowAndNext(streamId).first != null
+
+    /** Back from the player or a title: on its card again. */
+    val focusMemory = FocusMemory()
 
     /** Newest first, but the parts of a film series together, in order of release. */
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -105,7 +139,7 @@ class FavoritesViewModel @Inject constructor(
 
     private val picked = MutableStateFlow<FavoritesEntry?>(null)
 
-    /** The entry shown on the right: the one last focused while it still exists, else the first. */
+    /** The list that's shown: the one last picked while it still exists, else the first. */
     val selected = combine(picked, state) { p, s -> p?.takeIf { s?.entries?.contains(it) == true } ?: s?.entries?.firstOrNull() }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
@@ -119,13 +153,21 @@ class FavoritesViewModel @Inject constructor(
     fun remove(f: FavoriteEntity) = viewModelScope.launch { library.toggleFavorite(f.type, f.itemId, f.name, f.imageUrl) }
 }
 
+/** An arrow while a channel is being moved, as places in the guide; null for any other key. */
+internal fun moveBy(key: Key): Int? = when (key) {
+    Key.DirectionLeft -> -1
+    Key.DirectionRight -> 1
+    Key.DirectionUp -> -COLUMNS
+    Key.DirectionDown -> COLUMNS
+    else -> null
+}
+
 /**
- * The watching profile's guides, then their favourite films and series, on the left; the focused
- * one on the right (the Live TV pattern). OK on a guide opens it as a timeline grid ("Gids"; Right
- * still goes into its channels). Long-press on a guide renames or deletes it, on a
- * channel shows buttons in its row to move it or take it out.
+ * Live TV, but with what's yours: the profile's guides, then its favourite films and series, as filters above the cards.
+ * "Tv-gids" opens the picked guide as a timeline. Holding OK on a guide renames or deletes it, on a channel
+ * gives its options; moving one goes with the arrows, OK or Back when it's in place.
  */
-@OptIn(ExperimentalComposeUiApi::class)
+@OptIn(ExperimentalComposeUiApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun FavoritesScreen(
     onPlay: (PlayerRoute) -> Unit,
@@ -137,138 +179,141 @@ fun FavoritesScreen(
     val loaded by vm.state.collectAsStateWithLifecycle()
     val selected by vm.selected.collectAsStateWithLifecycle()
     val s = loaded ?: return
-    val listFocus = remember { FocusRequester() }
-    // Entering from the rail lands on the entry shown on the right, as in Live TV.
-    val selectedFocus = remember { FocusRequester() }
-    val contentFocus = remember { FocusRequester() }
-    var contentHasFocus by remember { mutableStateOf(false) }
+    val chips = remember { FocusRequester() }
+    var gridHasFocus by remember { mutableStateOf(false) }
     var naming by remember { mutableStateOf<Guide?>(null) }
     var creating by remember { mutableStateOf(false) }
     var menuFor by remember { mutableStateOf<Guide?>(null) }
-    // The channel whose row shows the move buttons, by stream id.
-    var editing by remember { mutableStateOf<Int?>(null) }
-    val rowFocus = remember { mutableMapOf<Int, FocusRequester>() }
-    val channelList = rememberLazyListState()
+    var optionsFor by remember { mutableStateOf<GuideChannelEntity?>(null) }
+    // The channel that goes along with the arrows, by stream id.
+    var moving by remember { mutableStateOf<Int?>(null) }
+    val cardFocus = remember { mutableMapOf<Int, FocusRequester>() }
 
-    BackHandler(enabled = contentHasFocus) { listFocus.requestFocus() }
-    // Declared later, so it goes first: Back from the buttons returns to their row, not to the left.
-    BackHandler(enabled = editing != null) {
-        val id = editing
-        editing = null
-        runCatching { id?.let { rowFocus[it]?.requestFocus() } }
+    BackHandler(enabled = gridHasFocus) { chips.requestFocus() }
+    // Declared later, so it goes first: Back only puts the channel down.
+    BackHandler(enabled = moving != null) { moving = null }
+
+    val guide = (selected as? FavoritesEntry.OfGuide)?.let { e -> s.guides.firstOrNull { it.id == e.id } }
+    val type = (selected as? FavoritesEntry.OfType)?.type
+    val titles = when (type) { ContentType.MOVIE -> s.movies; ContentType.SERIES -> s.series; else -> emptyList() }
+    fun play(c: GuideChannelEntity, fromStart: Boolean = false) {
+        vm.focusMemory.opened("channel/${c.streamId}")
+        onPlay(PlayerRoute(PlayerRoute.Kind.LIVE, c.streamId, c.name, categoryId = PlayerRoute.guideCategory(c.guideId), fromStart = fromStart))
     }
 
-    Row(Modifier.fillMaxSize()) {
-        LazyColumn(
-            modifier = Modifier.width(208.dp).fillMaxHeight().focusRequester(listFocus).focusRestorer(selectedFocus).focusGroup(),
-            contentPadding = PaddingValues(vertical = 8.dp, horizontal = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+    // Another list starts at the top; coming back from the player keeps the place.
+    val state = rememberSaveable(selected, saver = LazyGridState.Saver) { LazyGridState() }
+    val entry = if (vm.focusMemory.waiting) FocusRequester.Default else chips
+    Column(Modifier.fillMaxSize().focusRestorer(entry).focusGroup()) {
+        // Never an empty space on top: until a card has focus it shows the first one.
+        val spotlight = LocalSpotlight.current
+        val channel = guide?.channels?.firstOrNull()
+        val title = titles.firstOrNull()
+        LaunchedEffect(selected, channel?.streamId, title?.itemId) {
+            when {
+                gridHasFocus || vm.focusMemory.waiting -> Unit
+                channel != null -> spotlight.show("channel/${channel.streamId}") { vm.spotlight(channel) }
+                title != null -> spotlight.show("${title.type}/${title.itemId}") { vm.spotlight(title) }
+                else -> spotlight.clear()
+            }
+        }
+        SpotlightText(spotlight.current ?: Spotlight("list", guide?.name ?: "Favorieten"))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            ListChips(s, selected, vm::select, onHold = { menuFor = it }, onOpenGuide, onNew = { creating = true }, Modifier.weight(1f).focusRequester(chips))
+            Text(
+                when {
+                    moving != null -> "Pijltjes: verplaatsen · OK: klaar"
+                    gridHasFocus -> if (guide != null) "OK vasthouden: opties" else "OK vasthouden: weghalen"
+                    guide != null -> if (guide.channels.size == 1) "1 zender" else "${guide.channels.size} zenders"
+                    type != null -> titleCount(titles.size)
+                    else -> ""
+                },
+                style = MaterialTheme.typography.labelLarge.copy(shadow = OverPicture), color = if (moving != null) BrandText else TextSecondary, modifier = Modifier.padding(horizontal = 16.dp),
+            )
+        }
+        when {
+            selected == null -> Hint("Nog geen favorieten. Houd OK ingedrukt op een zender in Live TV om hem in Mijn gids te zetten, of op een film of serie.")
+            guide != null && guide.channels.isEmpty() -> Hint("${guide.name} is nog leeg. Houd OK ingedrukt op een zender in Live TV om hem toe te voegen.")
+        }
+        // The channel being moved stays in view, with the row above it.
+        val at = guide?.channels?.indexOfFirst { it.streamId == moving } ?: -1
+        LaunchedEffect(at) {
+            if (at < 0) return@LaunchedEffect
+            val above = (at / COLUMNS - 1).coerceAtLeast(0) * COLUMNS
+            val card = state.layoutInfo.visibleItemsInfo.firstOrNull { it.index == at }
+            if (card == null || state.firstVisibleItemIndex > above || card.offset.y + card.size.height > state.layoutInfo.viewportEndOffset) state.animateScrollToItem(above)
+        }
+        CompositionLocalProvider(LocalBringIntoViewSpec provides rowsUnderText(16.dp)) { LazyVerticalGrid(
+            columns = GridCells.Fixed(COLUMNS),
+            state = state,
+            modifier = Modifier.fillMaxSize().onFocusChanged { gridHasFocus = it.hasFocus }.focusRestorer(),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 48.dp),
+            horizontalArrangement = Arrangement.spacedBy(GridGap),
+            verticalArrangement = Arrangement.spacedBy(GridGap),
         ) {
-            items(s.guides, key = { "guide/${it.id}" }) { g ->
-                val entry = FavoritesEntry.OfGuide(g.id)
-                ListItemSurface(
-                    text = g.name,
-                    selected = entry == selected,
-                    onClick = { if (g.channels.isNotEmpty()) onOpenGuide(g.id) else runCatching { contentFocus.requestFocus() } },
-                    onLongClick = { menuFor = g },
-                    modifier = Modifier.selectedFocus(entry == selected, selectedFocus).onFocusChanged { if (it.isFocused) vm.select(entry) },
+            items(guide?.channels.orEmpty(), key = { "${it.guideId}/${it.streamId}" }) { c ->
+                // Channels that came from favourites before 2a hold raw provider names.
+                val name = NameParser.parse(c.name).title
+                val now = rememberNowAndNext(c.streamId, vm::nowAndNext).first
+                ChannelCard(
+                    name = name,
+                    providerLogo = c.logoUrl,
+                    line = now?.title,
+                    progress = now?.progress(),
+                    imageUrl = now?.imageUrl,
+                    onClick = { if (moving != null) moving = null else play(c) },
+                    onLongClick = { if (moving == null) optionsFor = c },
+                    modifier = Modifier.fillMaxWidth().focusRequester(cardFocus.getOrPut(c.streamId) { FocusRequester() })
+                        .onPreviewKeyEvent { e ->
+                            val by = moveBy(e.key)
+                            if (moving != c.streamId || by == null) return@onPreviewKeyEvent false
+                            if (e.type == KeyEventType.KeyDown) vm.move(c, by)
+                            true
+                        }
+                        .returnsFrom(vm.focusMemory, "channel/${c.streamId}")
+                        .spot("channel/${c.streamId}", now?.imageUrl ?: ChannelLogos.of(name, c.logoUrl)) { vm.spotlight(c) },
                 )
             }
-            listOf(ContentType.MOVIE to "Films", ContentType.SERIES to "Series").forEach { (type, label) ->
-                val entry = FavoritesEntry.OfType(type)
-                if (entry in s.entries) item(key = "type/$type") {
-                    ListItemSurface(
-                        text = label,
-                        selected = entry == selected,
-                        onClick = { runCatching { contentFocus.requestFocus() } },
-                        modifier = Modifier.selectedFocus(entry == selected, selectedFocus).onFocusChanged { if (it.isFocused) vm.select(entry) },
-                    )
-                }
+            items(titles, key = { "${it.type}/${it.itemId}" }) { f ->
+                PosterTile(
+                    title = NameParser.parse(f.name).title,
+                    imageUrl = f.imageUrl,
+                    width = GridPosterWidth,
+                    modifier = Modifier.returnsFrom(vm.focusMemory, "${f.type}/${f.itemId}").spot("${f.type}/${f.itemId}", f.imageUrl) { vm.spotlight(f) },
+                    favorite = true,
+                    watched = LocalWatchedFilms.current.let { w -> if (f.type == ContentType.MOVIE) w.has(f.itemId) else w.hasSeries(f.itemId) },
+                    onClick = {
+                        vm.focusMemory.opened("${f.type}/${f.itemId}")
+                        if (f.type == ContentType.MOVIE) onOpenMovie(f.itemId) else onOpenSeries(f.itemId)
+                    },
+                    onLongClick = { vm.remove(f) },
+                )
             }
-            item(key = "new") { ListItemSurface(text = "+ Nieuwe gids", selected = false, onClick = { creating = true }) }
-        }
-        Column(Modifier.padding(start = 16.dp).fillMaxSize().onFocusChanged { contentHasFocus = it.hasFocus }) {
-            when (val e = selected) {
-                null -> Hint("Nog geen favorieten. Houd OK ingedrukt op een zender in Live TV om hem in Mijn gids te zetten, of op een film of serie.")
-                is FavoritesEntry.OfGuide -> {
-                    val guide = s.guides.firstOrNull { it.id == e.id } ?: return@Column
-                    if (guide.channels.isEmpty()) {
-                        Hint("${guide.name} is nog leeg. Houd OK ingedrukt op een zender in Live TV om hem toe te voegen.")
-                    }
-                    // The row being moved stays in view as it goes past the top or bottom edge.
-                    val at = guide.channels.indexOfFirst { it.streamId == editing }
-                    LaunchedEffect(at) {
-                        val visible = channelList.layoutInfo.visibleItemsInfo
-                        if (at < 0 || visible.isEmpty()) return@LaunchedEffect
-                        val first = visible.first().index
-                        val last = visible.last().index
-                        if (at <= first) channelList.animateScrollToItem(at) else if (at >= last) channelList.animateScrollToItem(at - (last - first) + 1)
-                    }
-                    LazyColumn(
-                        state = channelList,
-                        modifier = Modifier.fillMaxSize().focusRequester(contentFocus).focusRestorer(),
-                        contentPadding = PaddingValues(top = 4.dp, bottom = 48.dp, start = 4.dp, end = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        itemsIndexed(guide.channels, key = { _, c -> "${c.guideId}/${c.streamId}" }) { i, c ->
-                            val tile = rowFocus.getOrPut(c.streamId) { FocusRequester() }
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                ChannelTile(
-                                    // Channels that came from favourites before 2a hold raw provider names.
-                                    name = NameParser.parse(c.name).title,
-                                    logoUrl = c.logoUrl,
-                                    number = i + 1,
-                                    now = rememberNowAndNext(c.streamId, vm::nowAndNext).first,
-                                    onClick = { onPlay(PlayerRoute(PlayerRoute.Kind.LIVE, c.streamId, c.name, categoryId = PlayerRoute.guideCategory(guide.id))) },
-                                    onLongClick = { editing = c.streamId },
-                                    modifier = Modifier.weight(1f).focusRequester(tile),
-                                )
-                                if (editing == c.streamId) {
-                                    GuideChannelEdit(
-                                        onMove = { vm.move(c, it) },
-                                        onRemove = {
-                                            // Focus first goes to the row that takes its place, so it isn't lost with it.
-                                            val next = guide.channels.getOrNull(i + 1) ?: guide.channels.getOrNull(i - 1)
-                                            runCatching { next?.let { rowFocus[it.streamId]?.requestFocus() } ?: listFocus.requestFocus() }
-                                            editing = null
-                                            vm.removeChannel(c)
-                                        },
-                                        onDone = { editing = null; runCatching { tile.requestFocus() } },
-                                        onLeave = { if (editing == c.streamId) editing = null },
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-                is FavoritesEntry.OfType -> {
-                    val items = if (e.type == ContentType.MOVIE) s.movies else s.series
-                    LazyVerticalGrid(
-                        columns = GridCells.Fixed(COLUMNS),
-                        modifier = Modifier.fillMaxSize().focusRequester(contentFocus).focusRestorer(),
-                        contentPadding = PaddingValues(start = 4.dp, end = 4.dp, top = 8.dp, bottom = 48.dp),
-                        horizontalArrangement = Arrangement.spacedBy(GridGap),
-                        verticalArrangement = Arrangement.spacedBy(GridGap),
-                    ) {
-                        gridItemsIndexed(items, key = { _, it -> "${e.type}/${it.itemId}" }) { i, f ->
-                            GridPosterTile(
-                                title = NameParser.parse(f.name).title,
-                                imageUrl = f.imageUrl,
-                                width = GridPosterWidth,
-                                panelLeft = i % COLUMNS >= 3,
-                                details = { vm.details(f) },
-                                favorite = true,
-                                watched = nl.jordy.iptv.ui.components.LocalWatchedFilms.current.let { w -> if (e.type == ContentType.MOVIE) w.has(f.itemId) else w.hasSeries(f.itemId) },
-                                onClick = { if (e.type == ContentType.MOVIE) onOpenMovie(f.itemId) else onOpenSeries(f.itemId) },
-                                onLongClick = { vm.remove(f) },
-                            )
-                        }
-                    }
-                }
-            }
-        }
+        } }
     }
 
+    optionsFor?.let { c ->
+        val fromStart by produceState<Boolean?>(null, c.streamId) { value = vm.fromStart(c.streamId) }
+        // Complete at once: a row that slips in later moves the one you were about to press.
+        val archive = fromStart ?: return@let
+        ChannelMenuDialog(
+            NameParser.parse(c.name).title,
+            buildList {
+                add("Kijken" to { play(c) })
+                if (archive) add("Vanaf het begin" to { play(c, fromStart = true) })
+                if ((guide?.channels?.size ?: 0) > 1) add("Verplaatsen" to { moving = c.streamId })
+                add("Uit ${guide?.name ?: "gids"} halen" to {
+                    // Focus first goes to the card that takes its place, so it isn't lost with it.
+                    val all = guide?.channels.orEmpty()
+                    val i = all.indexOfFirst { it.streamId == c.streamId }
+                    val next = all.getOrNull(i + 1) ?: all.getOrNull(i - 1)
+                    runCatching { next?.let { cardFocus[it.streamId]?.requestFocus() } ?: chips.requestFocus() }
+                    vm.removeChannel(c)
+                })
+            },
+            onDismiss = { optionsFor = null },
+        )
+    }
     if (creating) {
         GuideNameDialog("Nieuwe gids", "", onSave = { vm.create(it); creating = false }, onDismiss = { creating = false })
     }
@@ -279,13 +324,32 @@ fun FavoritesScreen(
         GuideMenuDialog(
             g,
             onRename = { menuFor = null; naming = g },
-            onDelete = { vm.delete(g); menuFor = null; listFocus.requestFocus() },
+            onDelete = { vm.delete(g); menuFor = null; chips.requestFocus() },
             onDismiss = { menuFor = null },
         )
     }
 }
 
-private fun Modifier.selectedFocus(selected: Boolean, requester: FocusRequester) = if (selected) focusRequester(requester) else this
+/** "Mijn zenders · Films · Series · Tv-gids · + Nieuwe gids". "Tv-gids" is there for a guide with channels. */
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+private fun ListChips(s: FavoritesState, selected: FavoritesEntry?, onPick: (FavoritesEntry) -> Unit, onHold: (Guide) -> Unit, onOpenGuide: (Long) -> Unit, onNew: () -> Unit, modifier: Modifier) {
+    val on = remember { FocusRequester() }
+    LazyRow(
+        modifier = modifier.focusRestorer(on),
+        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        items(s.entries, key = { "$it" }) { e ->
+            val guide = (e as? FavoritesEntry.OfGuide)?.let { g -> s.guides.firstOrNull { it.id == g.id } }
+            val name = guide?.name ?: if (e == FavoritesEntry.OfType(ContentType.MOVIE)) "Films" else "Series"
+            Chip(name, e == selected, if (e == selected) Modifier.focusRequester(on) else Modifier, onLongClick = guide?.let { { onHold(it) } }) { onPick(e) }
+        }
+        val open = s.guides.firstOrNull { FavoritesEntry.OfGuide(it.id) == selected && it.channels.isNotEmpty() }
+        if (open != null) item(key = "timeline") { Chip("Tv-gids", false) { onOpenGuide(open.id) } }
+        item(key = "new") { Chip("+ Nieuwe gids", false, if (selected == null) Modifier.focusRequester(on) else Modifier, onClick = onNew) }
+    }
+}
 
 @Composable
 private fun Hint(text: String) = Text(

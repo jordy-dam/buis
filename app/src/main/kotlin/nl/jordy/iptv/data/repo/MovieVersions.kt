@@ -1,6 +1,9 @@
 package nl.jordy.iptv.data.repo
 
+import nl.jordy.iptv.data.db.CategoryEntity
 import nl.jordy.iptv.data.db.MovieVersionRow
+import nl.jordy.iptv.data.db.SeriesEntity
+import nl.jordy.iptv.data.xtream.NameParser
 import java.util.Locale
 
 /** The language versions of one film, as the detail screen offers them. */
@@ -22,6 +25,28 @@ object MovieVersions {
             val rest = tags.filter { language(it) == null }
             Label(language, (listOfNotNull(v.movie.name.takeIf { titlesDiffer }) + rest).joinToString(" · "))
         }
+        return numbered(raw)
+    }
+
+    /**
+     * The versions of a series: where it comes from ("Videoland", "HEVC"), then the country when they differ and
+     * the provider's tags; the title only when that leaves two the same. [categories] by id.
+     */
+    fun seriesLabels(versions: List<SeriesEntity>, categories: Map<String, CategoryEntity>): List<Label> {
+        val countries = versions.map { categories[it.categoryId]?.country }
+        val plain = versions.zip(countries) { v, country ->
+            val category = categories[v.categoryId]
+            val from = category?.let { VodCatalog.service(it.name) ?: it.name } ?: "Origineel"
+            val tags = (category?.badges.orEmpty() + "," + v.badges).split(',').map { it.trim() }.filter { it.isNotEmpty() && it != from }.distinct()
+            Label(from, (listOfNotNull(country?.takeIf { countries.distinct().size > 1 }?.let(NameParser::countryName)) + tags).joinToString(" · "))
+        }
+        return numbered(plain.zip(versions) { label, v ->
+            if (plain.count { it == label } == 1) label else label.copy(detail = listOf(v.name, label.detail).filter { it.isNotEmpty() }.joinToString(" · "))
+        })
+    }
+
+    /** Equal labels get a number, or there's nothing to choose by. */
+    private fun numbered(raw: List<Label>): List<Label> {
         val seen = mutableMapOf<Label, Int>()
         return raw.map { label ->
             val n = (seen[label] ?: 0) + 1

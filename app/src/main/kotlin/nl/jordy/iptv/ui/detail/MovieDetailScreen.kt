@@ -27,7 +27,6 @@ import androidx.compose.ui.window.Dialog
 import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.Surface
 import nl.jordy.iptv.ui.components.Focus
-import nl.jordy.iptv.ui.theme.Brand
 import nl.jordy.iptv.ui.theme.TextSecondary
 import androidx.compose.foundation.layout.Row
 import androidx.compose.runtime.Composable
@@ -64,7 +63,7 @@ import nl.jordy.iptv.ui.player.formatTime
 import javax.inject.Inject
 
 /** A version the detail screen offers: the stream and how it reads in the version list. */
-data class Version(val streamId: Int, val label: MovieVersions.Label, val containerExtension: String)
+data class Version(val streamId: Int, val label: MovieVersions.Label, val containerExtension: String = "")
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
@@ -88,6 +87,8 @@ class MovieDetailViewModel @Inject constructor(
     val movie = MutableStateFlow<MovieEntity?>(null)
     val info = MutableStateFlow<MovieInfo?>(null)
 
+    /** "Netflix", "Videoland"; empty when the provider only lists it under a genre. */
+    val services = MutableStateFlow<List<String>>(emptyList())
     /** All language versions of this film; one entry when there's only one. */
     val versions = MutableStateFlow<List<Version>>(emptyList())
     /** The version Play, the resume position and the favourite heart refer to. */
@@ -102,6 +103,7 @@ class MovieDetailViewModel @Inject constructor(
             movie.value = m
             val tmdb = m.tmdbId ?: db.movieInfo().get(opened)?.tmdbId ?: library.movieInfo(opened)?.tmdbId
             val rows = db.catalog().movieVersions(m.name, m.year, tmdb).ifEmpty { listOf(MovieVersionRow(m, null)) }
+            services.value = library.services(ContentType.MOVIE, m.categoryId, rows.map { it.movie.categoryId })
             versions.value = rows.zip(MovieVersions.labels(rows)) { r, label -> Version(r.movie.streamId, label, r.movie.containerExtension) }
             // Start on the version watched last, else the one that was opened.
             val watched = library.positions(ContentType.MOVIE).first().filter { p -> rows.any { it.movie.streamId == p.itemId } }
@@ -132,6 +134,7 @@ fun MovieDetailScreen(onPlay: (PlayerRoute) -> Unit, vm: MovieDetailViewModel = 
     val position by vm.position.collectAsStateWithLifecycle()
     val favorite by vm.isFavorite.collectAsStateWithLifecycle()
     val versions by vm.versions.collectAsStateWithLifecycle()
+    val services by vm.services.collectAsStateWithLifecycle()
     val selected by vm.selected.collectAsStateWithLifecycle()
     val vote by vm.vote.collectAsStateWithLifecycle()
     val m = movie ?: return
@@ -151,6 +154,7 @@ fun MovieDetailScreen(onPlay: (PlayerRoute) -> Unit, vm: MovieDetailViewModel = 
         posterUrl = info?.posterUrl ?: m.posterUrl,
         backdropUrl = info?.backdropUrl,
         facts = facts(info?.year ?: m.year, info?.rating ?: m.rating, info?.genre, info?.durationSecs),
+        services = services,
         plot = info?.plot,
         actions = {
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -179,9 +183,9 @@ fun MovieDetailScreen(onPlay: (PlayerRoute) -> Unit, vm: MovieDetailViewModel = 
     }
 }
 
-/** The versions of a film, two lines each: the language, then title and quality. Focus starts on the current one. */
+/** The versions of a film or series, two lines each: the language or service, then title and quality. Focus starts on the current one. */
 @Composable
-private fun VersionDialog(versions: List<Version>, selected: Int, onPick: (Int) -> Unit, onDismiss: () -> Unit) {
+internal fun VersionDialog(versions: List<Version>, selected: Int, onPick: (Int) -> Unit, onDismiss: () -> Unit) {
     val current = remember { FocusRequester() }
     Dialog(onDismissRequest = onDismiss) {
         Column(
@@ -195,8 +199,9 @@ private fun VersionDialog(versions: List<Version>, selected: Int, onPick: (Int) 
                     onClick = { onPick(v.streamId) },
                     modifier = Modifier.fillMaxWidth().then(if (isCurrent) Modifier.focusRequester(current) else Modifier),
                     shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
-                    scale = ClickableSurfaceDefaults.scale(focusedScale = 1.02f),
-                    colors = Focus.bar(container = if (isCurrent) Brand.copy(alpha = 0.35f) else Color.Transparent),
+                    scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
+                    colors = Focus.choice(isCurrent),
+                    border = Focus.outline(10.dp),
                 ) {
                     Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
                         Text(v.label.language, style = MaterialTheme.typography.titleMedium)

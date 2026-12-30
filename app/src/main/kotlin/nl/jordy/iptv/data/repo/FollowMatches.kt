@@ -79,6 +79,9 @@ object FollowMatches {
         }
     }
 
+    /** What is on at [now] (seconds) and what still has to start: Home shows them in different rows. */
+    fun onAirAndLater(matches: List<FollowMatch>, now: Long): Pair<List<FollowMatch>, List<FollowMatch>> = matches.partition { it.start <= now }
+
     /** Followed matches and one-off reminders in one list; a programme both followed and reminded shows once. */
     fun merge(followed: List<FollowMatch>, oneOffs: List<FollowMatch>): List<FollowMatch> =
         (oneOffs + followed).distinctBy { it.key }.sortedBy { it.start }

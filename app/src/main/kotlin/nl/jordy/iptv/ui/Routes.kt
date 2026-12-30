@@ -49,6 +49,14 @@ data class PlayerRoute(
     companion object {
         private const val GUIDE_PREFIX = "\u0000guide:"
 
+        private const val LINEUP_PREFIX = "\u0000all:"
+
+        /** Zapping through "Alle zenders" ([theme] empty) or one of its themes. */
+        fun lineupCategory(theme: String = "") = "$LINEUP_PREFIX$theme"
+
+        /** The theme, "" for all channels, or null when this isn't the lineup. */
+        fun lineupTheme(categoryId: String?): String? = categoryId?.removePrefix(LINEUP_PREFIX)?.takeIf { it != categoryId }
+
         /** Zapping through one of the profile's guides instead of a provider category. */
         fun guideCategory(guideId: Long) = "$GUIDE_PREFIX$guideId"
 

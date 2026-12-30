@@ -1,5 +1,7 @@
 package nl.jordy.iptv.ui.player
 
+import nl.jordy.iptv.ui.components.ChannelTileHeight
+import nl.jordy.iptv.ui.components.ChannelLogos
 import nl.jordy.iptv.ui.components.CornerTurn
 import androidx.compose.runtime.SideEffect
 import androidx.media3.ui.CaptionStyleCompat
@@ -893,7 +895,7 @@ private fun PlayerBar(
                 state.speed?.let { Text("$it× · Terug: gewoon verder", style = MaterialTheme.typography.bodyLarge, color = Live) }
                 Spacer(Modifier.weight(1f))
                 // The channel's logo opens the channel list, like NLZiet's.
-                if (live) ChannelButton(state.logoUrl, state.title, { onPanel(Panel.CHANNELS) }, Modifier.focusRequester(buttons.channels))
+                if (live) ChannelButton(ChannelLogos.of(state.title, state.logoUrl), state.title, { onPanel(Panel.CHANNELS) }, Modifier.focusRequester(buttons.channels))
                 else if (state.nextCode != null) SecondaryButton("Volgende aflevering", actions.next, Modifier.focusRequester(buttons.next))
             }
             // Only the long OK can't be seen, so live says it.
@@ -1144,9 +1146,11 @@ private fun ChannelButton(
         ),
     ) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text(name.take(2).uppercase(), style = MaterialTheme.typography.labelLarge)
-            if (logoUrl != null) {
-                AsyncImage(model = logoUrl, contentDescription = "Zenders", contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize().padding(6.dp))
+            // Not behind the logo: that one is see-through.
+            var noLogo by remember(logoUrl) { mutableStateOf(logoUrl == null) }
+            if (noLogo) Text(name.take(2).uppercase(), style = MaterialTheme.typography.labelLarge)
+            else {
+                AsyncImage(model = logoUrl, contentDescription = "Zenders", contentScale = ContentScale.Fit, onError = { noLogo = true }, modifier = Modifier.fillMaxSize().padding(6.dp))
             }
         }
     }
@@ -1209,10 +1213,7 @@ private fun VodInfoLines(info: nl.jordy.iptv.player.VodInfo) {
 }
 
 /** How many channels the list shows at once; Up/Down scroll through the rest. */
-private const val CHANNEL_ROWS = 10
-
-/** [ChannelTile]'s height, and the space between two of them. */
-private val ChannelRow = 42.dp
+private const val CHANNEL_ROWS = 8
 private val ChannelRowGap = 4.dp
 
 /**
@@ -1232,8 +1233,8 @@ private fun ChannelList(
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = (current - CHANNEL_ROWS / 2 + 1).coerceAtLeast(0))
     LazyColumn(
         state = listState,
-        // A box of ten rows in the middle of the picture, see-through enough to keep watching behind it.
-        modifier = modifier.width(600.dp).height(ChannelRow * CHANNEL_ROWS + ChannelRowGap * (CHANNEL_ROWS - 1) + 16.dp)
+        // In the middle of the picture, see-through enough to keep watching behind it.
+        modifier = modifier.width(480.dp).height(ChannelTileHeight * CHANNEL_ROWS + ChannelRowGap * (CHANNEL_ROWS - 1) + 16.dp)
             .popupPanel()
             .padding(horizontal = 8.dp).stayIn(),
         verticalArrangement = Arrangement.spacedBy(ChannelRowGap),
@@ -1249,6 +1250,7 @@ private fun ChannelList(
                 modifier = if (i == current) Modifier.focusRequester(first) else Modifier,
                 number = i + 1,
                 now = now,
+                current = i == current,
                 container = Color.Transparent,
             )
         }

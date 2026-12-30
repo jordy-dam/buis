@@ -1,5 +1,7 @@
 package nl.jordy.iptv.ui.guide
 
+import nl.jordy.iptv.ui.components.ChannelLogos
+import nl.jordy.iptv.ui.theme.FocusLine
 import nl.jordy.iptv.ui.components.popupPanel
 import nl.jordy.iptv.ui.components.creditsLine
 import nl.jordy.iptv.ui.components.episodeLine
@@ -98,8 +100,6 @@ import nl.jordy.iptv.ui.components.PrimaryButton
 import nl.jordy.iptv.ui.components.SecondaryButton
 import nl.jordy.iptv.ui.components.ignoreHeldKey
 import nl.jordy.iptv.ui.guide.GuideGrid.Block
-import nl.jordy.iptv.ui.theme.FocusBar
-import nl.jordy.iptv.ui.theme.FocusFill
 import nl.jordy.iptv.ui.theme.Live
 import nl.jordy.iptv.ui.theme.RowSurface
 import nl.jordy.iptv.ui.theme.SafeArea
@@ -454,7 +454,7 @@ private fun ChannelCell(number: Int, c: GridChannel, current: Boolean) {
         Text("$number", style = MaterialTheme.typography.bodyMedium, color = TextSecondary, modifier = Modifier.width(34.dp).padding(start = 8.dp))
         Box(Modifier.height(26.dp).aspectRatio(16f / 9f).background(SurfaceRaised, RoundedCornerShape(4.dp)), contentAlignment = Alignment.Center) {
             Text(c.name.take(2).uppercase(), style = MaterialTheme.typography.labelSmall, color = TextSecondary)
-            if (c.logoUrl != null) AsyncImage(model = c.logoUrl, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize().padding(2.dp))
+            ChannelLogos.of(c.name, c.logoUrl)?.let { AsyncImage(model = it, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize().padding(2.dp)) }
         }
         Spacer(Modifier.width(10.dp))
         Text(c.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
@@ -515,14 +515,13 @@ private fun BlockCell(b: Block, focused: Boolean, nowSec: Long, archive: Boolean
     val past = p != null && p.stop <= nowSec
     val shape = RoundedCornerShape(6.dp)
     val fill = when {
-        focused -> FocusFill
         running -> SurfaceRaised
         p == null -> Color.Transparent
         else -> RowSurface
     }
     Box(
         Modifier.fillMaxSize().padding(vertical = 2.dp).clip(shape).background(fill)
-            .then(if (focused) Modifier.border(BorderStroke(2.dp, FocusBar), shape) else if (p == null) Modifier.border(BorderStroke(1.dp, RowSurface), shape) else Modifier),
+            .then(if (focused) Modifier.border(BorderStroke(1.dp, FocusLine), shape) else if (p == null) Modifier.border(BorderStroke(1.dp, RowSurface), shape) else Modifier),
     ) {
         Row(
             Modifier.fillMaxHeight().offset { IntOffset(titleShift().roundToInt(), 0) }.padding(horizontal = 8.dp),

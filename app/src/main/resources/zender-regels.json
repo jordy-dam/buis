@@ -1,0 +1,19 @@
+{
+  "samen": [
+    ["ID", "INVESTIGATION DISCOVERY"],
+    ["NGC", "NAT GEO", "NATIONAL GEOGRAPHIC"],
+    ["NGC WILD", "NAT GEO WILD", "NATIONAL GEOGRAPHIC WILD"],
+    ["NICK JR", "NICK JUNIOR"],
+    ["DANCE TRIPPIN", "DANCE TELEVISION"],
+    ["OOST", "TV OOST"],
+    ["192 TV", "192TV"],
+    ["E!", "E! ENTERTAINMENT"],
+    ["L1 TV", "L1 LIMBURG"],
+    ["DUCK TV", "DUCK 8K+ TV"],
+    ["100% TV", "100% NL TV"]
+  ],
+  "apart": [
+    ["NOORD HOLLAND (NH)", "TV NOORD"],
+    ["STINGRAY I-CONCERTS", "STINGRAY DJAZZ"]
+  ]
+}

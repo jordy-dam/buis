@@ -16,22 +16,4 @@ object FilmFilters {
 
     fun nextLength(current: Int): Int = LENGTHS[(LENGTHS.indexOfFirst { it.first == current }.coerceAtLeast(0) + 1) % LENGTHS.size].first
     fun lengthLabel(secs: Int): String = LENGTHS.firstOrNull { it.first == secs }?.second ?: "Elke lengte"
-
-    /** The query takes at most this many genre patterns. */
-    const val SLOTS = 6
-
-    /**
-     * LIKE patterns for a chip: a mood's genres or one genre, each in Dutch and the provider's
-     * English, without doubles. Empty for "Alle".
-     */
-    fun patterns(chip: String?): List<String> {
-        val genres = MOODS[chip] ?: listOfNotNull(chip)
-        return genres.flatMap { Genres.patterns(it).toList() }.distinct().take(SLOTS)
-    }
-
-    /** [patterns] padded to [SLOTS] for the query; padding repeats a real pattern so it can't widen the match. */
-    fun slots(chip: String?): List<String> {
-        val p = patterns(chip)
-        return if (p.isEmpty()) List(SLOTS) { "" } else p + List(SLOTS - p.size) { p.first() }
-    }
 }

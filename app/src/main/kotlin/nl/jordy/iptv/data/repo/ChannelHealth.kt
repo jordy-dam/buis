@@ -1,5 +1,6 @@
 package nl.jordy.iptv.data.repo
 
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -120,6 +121,13 @@ object ChannelAdvice {
             }.thenByDescending { stats[it.streamId]?.sessions ?: 0 },
         )
 
+    /** The version a channel in "Alle zenders" starts with: itself, unless it keeps hiccuping and another doesn't. */
+    fun start(c: LineupChannel, stats: Map<Int, Stats>): Int {
+        val own = stats[c.channel.streamId]
+        if (own == null || !troubled(own)) return c.channel.streamId
+        return ranked(c.versions, stats).first().streamId
+    }
+
     /** "NPO 1 · FHD": the name with the badges that tell versions apart. */
     fun label(c: LiveChannelEntity) = (listOf(c.name) + c.badges.split(',').filter { it.isNotBlank() }).joinToString(" · ")
 }
@@ -154,11 +162,19 @@ class ChannelHealthRepository @Inject constructor(private val db: AppDatabase) {
         val dao = db.channelHealth()
         val categories = db.catalog().liveCategories().first().associateBy { it.id }
         val found = ChannelAdvice.aliases(channel.name).flatMap { dao.liveNamed(it) }.distinctBy { it.streamId }
-        val versions = ChannelAdvice.sameCountry(channel, found) { categories[it]?.country }
+        val byName = ChannelAdvice.sameCountry(channel, found) { categories[it]?.country }
+        // Plus the ones that only differ in spelling ("TV 538"), as "Alle zenders" counts them.
+        val merged = categories[channel.categoryId]?.country?.let { country ->
+            val rows = db.catalog().lineupRows(listOf(country), hideAdult = false).first()
+            withContext(Dispatchers.Default) { ChannelMerge.groups(rows.map { it.channel }).firstOrNull { g -> g.any { it.streamId == channel.streamId } } }
+        }.orEmpty()
+        val versions = (byName + merged).distinctBy { it.streamId }
         if (versions.size < 2) return emptyList()
         val stats = ChannelAdvice.stats(dao.checks())
         return ChannelAdvice.ranked(versions, stats).map { Triple(it, stats[it.streamId], categories[it.categoryId]?.name) }
     }
+
+    suspend fun stats(): Map<Int, ChannelAdvice.Stats> = ChannelAdvice.stats(db.channelHealth().checks())
 
     val swaps: Flow<List<ChannelSwapEntity>> = db.channelHealth().observeSwaps()
     suspend fun swapMap(): Map<Int, Int> = db.channelHealth().swaps().associate { it.fromStreamId to it.toStreamId }

@@ -1,12 +1,7 @@
 package nl.jordy.iptv.ui.favorites
 
+import androidx.compose.ui.text.style.TextOverflow
 import nl.jordy.iptv.ui.components.popupPanel
-import androidx.compose.foundation.focusGroup
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -24,7 +19,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -37,7 +31,6 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import nl.jordy.iptv.data.repo.Guide
 import nl.jordy.iptv.data.repo.GuideRepository
-import nl.jordy.iptv.ui.components.IconButton
 import nl.jordy.iptv.ui.components.ListItemSurface
 import nl.jordy.iptv.ui.components.PrimaryButton
 import nl.jordy.iptv.ui.components.SecondaryButton
@@ -112,29 +105,19 @@ fun GuideMenuDialog(guide: Guide, onRename: () -> Unit, onDelete: () -> Unit, on
     LaunchedEffect(confirm) { first.requestFocus() }
 }
 
-/**
- * Long-press on a channel in a guide puts these four buttons next to it, instead of a dialog that
- * would dim the list. The row moves under the focused arrow, so repeated OKs move it several places.
- * The arrows stay enabled at either end (moving is a no-op there): a button turning disabled would
- * drop the focus. [onLeave] when the focus moves elsewhere, so the buttons don't linger.
- */
+/** Holding OK on a channel in a guide: what to do with it, the first one focused. */
 @Composable
-fun GuideChannelEdit(onMove: (Int) -> Unit, onRemove: () -> Unit, onDone: () -> Unit, onLeave: () -> Unit, modifier: Modifier = Modifier) {
-    val up = remember { FocusRequester() }
-    var hadFocus by remember { mutableStateOf(false) }
-    Row(
-        // Before focusGroup, so it sees the whole group; after it, it would see only the first button.
-        modifier.ignoreHeldKey().onFocusChanged {
-            if (it.hasFocus) hadFocus = true else if (hadFocus) onLeave()
-        }.focusGroup(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        IconButton(Icons.Filled.KeyboardArrowUp, "Omhoog", { onMove(-1) }, Modifier.focusRequester(up))
-        IconButton(Icons.Filled.KeyboardArrowDown, "Omlaag", { onMove(1) })
-        IconButton(Icons.Filled.Close, "Uit gids", onRemove)
-        IconButton(Icons.Filled.Check, "Klaar", onDone)
+fun ChannelMenuDialog(name: String, options: List<Pair<String, () -> Unit>>, onDismiss: () -> Unit) {
+    val first = remember { FocusRequester() }
+    Dialog(onDismissRequest = onDismiss) {
+        Column(Modifier.ignoreHeldKey().popupPanel().padding(20.dp).width(320.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(name, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 14.dp, bottom = 6.dp))
+            options.forEachIndexed { i, (label, action) ->
+                ListItemSurface(label, selected = false, onClick = { onDismiss(); action() }, modifier = if (i == 0) Modifier.focusRequester(first) else Modifier)
+            }
+        }
     }
-    LaunchedEffect(Unit) { runCatching { up.requestFocus() } }
+    LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
 }
 
 /** Long-press on a channel in Live TV with two guides or more: tick the guides it should be in. */

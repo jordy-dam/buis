@@ -1,5 +1,7 @@
 package nl.jordy.iptv.player
 
+import nl.jordy.iptv.data.repo.ChannelLineup
+import nl.jordy.iptv.data.repo.ChannelLineup.Companion.of
 import nl.jordy.iptv.data.settings.SubtitleStyleStore
 import nl.jordy.iptv.data.settings.SubtitleStyle
 import nl.jordy.iptv.data.home.BioscoopModus
@@ -201,6 +203,7 @@ class PlayerViewModel @Inject constructor(
     private val xtream: XtreamClient,
     private val watchLog: WatchLog,
     private val channelHealth: ChannelHealthRepository,
+    private val lineup: ChannelLineup,
     private val openSubtitles: OpenSubtitles,
     private val liveDelayStore: LiveDelayStore,
     frameRateStore: FrameRateStore,
@@ -381,7 +384,15 @@ class PlayerViewModel @Inject constructor(
         val dao = db.catalog()
         val cat = zapCategory
         val guide = PlayerRoute.guideId(cat)
+        val theme = PlayerRoute.lineupTheme(cat)
+        steadier = emptyMap()
         return when {
+            theme != null -> {
+                val list = lineup.channels.first().of(theme)
+                val stats = runCatching { channelHealth.stats() }.getOrDefault(emptyMap())
+                steadier = list.associate { it.channel.streamId to ChannelAdvice.start(it, stats) }
+                list.map { it.channel }
+            }
             guide != null -> {
                 val ids = guides.channels(guide).map { it.streamId }
                 val byId = dao.liveByIds(ids).associateBy { it.streamId }
@@ -447,7 +458,7 @@ class PlayerViewModel @Inject constructor(
 
     private fun playLive(streamId: Int, name: String, version: Int? = null) {
         // Zenderstatus: a channel the household replaced plays its steadier version; guide and catch-up stay the channel's own.
-        val played = version ?: swaps[streamId] ?: streamId
+        val played = version ?: swaps[streamId] ?: steadier[streamId] ?: streamId
         val source = liveSources?.first(played) ?: return
         zapJob?.cancel()
         zapJob = null
@@ -534,6 +545,9 @@ class PlayerViewModel @Inject constructor(
     /** The stream that actually plays: [liveStreamId], or its replacement from Zenderstatus. */
     private var playedStreamId = route.id
     private var swaps: Map<Int, Int> = emptyMap()
+
+    /** "Alle zenders": the version each channel starts with when its own keeps hiccuping; the household's [swaps] go first. */
+    private var steadier: Map<Int, Int> = emptyMap()
     /** The panel's time zone, asked once: timeshift URLs need the start time in it. */
     private var panelZone: ZoneId? = null
 

@@ -2,15 +2,6 @@ package nl.jordy.iptv.ui.shell
 
 import nl.jordy.iptv.ui.components.popupPanel
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.LiveTv
-import androidx.compose.material.icons.filled.Movie
-import androidx.compose.material.icons.filled.VideoLibrary
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.background
@@ -50,7 +41,7 @@ import nl.jordy.iptv.data.repo.MovieEnricher
 import nl.jordy.iptv.ui.components.AvatarCircle
 import nl.jordy.iptv.ui.home.HomeScreen
 import javax.inject.Inject
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -72,6 +63,11 @@ import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import nl.jordy.iptv.ui.PlayerRoute
 import nl.jordy.iptv.ui.components.Focus
+import androidx.compose.runtime.key
+import nl.jordy.iptv.ui.components.LocalSpotlight
+import nl.jordy.iptv.ui.components.SpotlightBackdrop
+import nl.jordy.iptv.ui.components.SpotlightState
+import androidx.compose.runtime.CompositionLocalProvider
 import nl.jordy.iptv.ui.components.PrimaryButton
 import nl.jordy.iptv.ui.components.SecondaryButton
 import nl.jordy.iptv.ui.favorites.FavoritesScreen
@@ -85,25 +81,23 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import nl.jordy.iptv.ui.theme.Background
 import nl.jordy.iptv.ui.theme.Backdrop
-import nl.jordy.iptv.ui.theme.Brand
 import nl.jordy.iptv.ui.theme.SafeArea
 import nl.jordy.iptv.ui.theme.SurfaceColor
-import nl.jordy.iptv.ui.theme.SurfaceRaised
 import nl.jordy.iptv.ui.theme.TextSecondary
 import nl.jordy.iptv.ui.vod.MoviesScreen
 import nl.jordy.iptv.ui.vod.SeriesScreen
 
 /** Tabs of the rail. Home is the start tab: the watching profile's own rows. */
-enum class Tab(val label: String, val icon: ImageVector) {
+enum class Tab(val label: String, val icon: RailIcon) {
     // First, like Google TV: the fastest way into 100k items is one step from the top.
-    SEARCH("Zoeken", Icons.Filled.Search),
-    HOME("Home", Icons.Filled.Home),
-    FAVORITES("Favorieten", Icons.Filled.Favorite),
-    LIVE("Live TV", Icons.Filled.LiveTv),
-    MOVIES("Films", Icons.Filled.Movie),
-    SERIES("Series", Icons.Filled.VideoLibrary),
+    SEARCH("Zoeken", RailIcon.Search),
+    HOME("Home", RailIcon.Home),
+    FAVORITES("Favorieten", RailIcon.Heart),
+    LIVE("Live TV", RailIcon.Live),
+    MOVIES("Films", RailIcon.Film),
+    SERIES("Series", RailIcon.Series),
     // Pinned to the bottom of the rail, away from the content tabs.
-    SETTINGS("Instellingen", Icons.Filled.Settings),
+    SETTINGS("Instellingen", RailIcon.Settings),
 }
 
 @OptIn(ExperimentalComposeUiApi::class)
@@ -195,14 +189,20 @@ fun ShellScreen(
                 1f to Color.Transparent,
             ),
         )
-    val railColor = if (photo == null) SurfaceColor else SurfaceColor.copy(alpha = 0.55f)
-    Row(Modifier.fillMaxSize().then(backdrop)) {
+    // Without a photo the picture of what's under focus lies behind the whole screen, rail included.
+    val spotlight = remember(tab) { SpotlightState() }
+    key(spotlight) { spotlight.Follow() }
+    val railColor = if (photo == null) Color.Transparent else SurfaceColor.copy(alpha = 0.55f)
+    if (photo == null) SpotlightBackdrop(
+        spotlight.current?.backdropUrl, spotlight.current?.ambientUrl, poster = spotlight.current?.poster,
+    )
+    CompositionLocalProvider(LocalSpotlight provides spotlight) { Row(Modifier.fillMaxSize().then(backdrop)) {
         Column(
             Modifier
                 .fillMaxHeight()
                 .width(railWidth)
                 .background(railColor)
-                .padding(start = 12.dp, end = 8.dp, top = SafeArea, bottom = SafeArea)
+                .padding(start = 12.dp, end = 8.dp, top = TOP, bottom = SafeArea)
                 .onFocusChanged { railOpen = it.hasFocus }
                 .focusRestorer(railFocus.getValue(tab))
                 .focusGroup(),
@@ -233,7 +233,7 @@ fun ShellScreen(
                 )
             }
         }
-        Box(Modifier.fillMaxSize().padding(top = SafeArea, end = SafeArea, start = 24.dp)) {
+        Box(Modifier.fillMaxSize().padding(top = TOP, end = SafeArea, start = 24.dp)) {
             when (tab) {
                 Tab.HOME -> HomeScreen(onPlay = onPlay, onOpenMovie = onOpenMovie, onOpenSeries = onOpenSeries, onOpenTaste = onOpenTaste)
                 Tab.LIVE -> LiveScreen(onPlay = onPlay)
@@ -244,7 +244,7 @@ fun ShellScreen(
                 Tab.SETTINGS -> SettingsScreen(onRefreshCatalog = onRefreshCatalog, onLoggedOut = onLoggedOut, onEditProfile = onEditProfile, onOpenHistory = onOpenHistory, onOpenChannelHealth = onOpenChannelHealth, onOpenTasteProfile = onOpenTasteProfile)
             }
         }
-    }
+    } }
 
     if (confirmExit) {
         ExitDialog(onExit = { activity?.finish() }, onDismiss = { confirmExit = false })
@@ -270,12 +270,14 @@ class ShellViewModel @Inject constructor(profiles: ProfileRepository, enricher: 
 private fun ProfileItem(name: String, avatar: Int, face: Int, open: Boolean, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
-        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.03f),
+        shape = ClickableSurfaceDefaults.shape(CircleShape),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
         colors = Focus.bar(container = androidx.compose.ui.graphics.Color.Transparent),
+        border = Focus.outline(50.dp),
     ) {
-        Row(Modifier.padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            AvatarCircle(name, avatar, 32.dp, face = face)
+        Row(Modifier.padding(end = if (open) 16.dp else 0.dp), verticalAlignment = Alignment.CenterVertically) {
+            // The full width of the closed rail.
+            AvatarCircle(name, avatar, 44.dp, face = face)
             if (open) {
                 Text(
                     name,
@@ -295,21 +297,22 @@ private fun RailItem(tab: Tab, selected: Boolean, open: Boolean, onFocus: () -> 
     Surface(
         onClick = onClick,
         modifier = modifier.onFocusChanged { if (it.isFocused) onFocus() },
-        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.03f),
-        colors = Focus.bar(container = if (selected) Brand.copy(alpha = 0.35f) else androidx.compose.ui.graphics.Color.Transparent),
+        shape = ClickableSurfaceDefaults.shape(CircleShape),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
+        colors = Focus.choice(selected),
+        border = Focus.outline(50.dp),
     ) {
         // Icon and label on one centre line. The selected icon takes the row's light content colour
         // (Unspecified drew the vector's own black).
-        Row(Modifier.padding(horizontal = 12.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-            androidx.tv.material3.Icon(tab.icon, contentDescription = null, tint = if (selected) androidx.tv.material3.LocalContentColor.current else TextSecondary, modifier = Modifier.padding(horizontal = 1.dp).size(22.dp))
+        Row(Modifier.padding(start = 9.dp, end = if (open) 16.dp else 9.dp, top = 9.dp, bottom = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+            androidx.tv.material3.Icon(if (selected) tab.icon.on else tab.icon.off, contentDescription = null, tint = if (selected) androidx.tv.material3.LocalContentColor.current else TextSecondary, modifier = Modifier.padding(horizontal = 1.dp).size(22.dp))
             if (open) {
                 Text(
                     tab.label,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = if (selected) androidx.compose.ui.text.font.FontWeight.Medium else null,
                     maxLines = 1,
-                    modifier = Modifier.padding(start = 4.dp),
+                    modifier = Modifier.padding(start = 6.dp),
                 )
             }
         }
@@ -317,6 +320,9 @@ private fun RailItem(tab: Tab, selected: Boolean, open: Boolean, onFocus: () -> 
 }
 
 private const val TAB_SETTLE_MS = 150L
+
+/** 5% of the height, all a tv may cut off; SafeArea (5% of the width) left Home too little room between its rows. */
+private val TOP = 28.dp
 
 @Composable
 private fun ExitDialog(onExit: () -> Unit, onDismiss: () -> Unit) {

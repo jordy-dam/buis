@@ -9,7 +9,11 @@ import androidx.room.Query
 import androidx.room.Update
 import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
+import nl.jordy.iptv.data.repo.VodRow
 import nl.jordy.iptv.data.xtream.ContentType
+
+/** A channel with what its category says about it, for [nl.jordy.iptv.data.repo.ChannelMerge]. */
+data class LineupRow(@Embedded val channel: LiveChannelEntity, val categoryName: String, val country: String?)
 
 @Dao
 interface CatalogDao {
@@ -53,6 +57,12 @@ interface CatalogDao {
     /** Full ordered list of a category, for zapping up/down in the player. */
     @Query("SELECT * FROM live_channel WHERE categoryId = :categoryId ORDER BY sortIndex")
     suspend fun liveInCategory(categoryId: String): List<LiveChannelEntity>
+    /** Every channel of these countries in the provider's order, for "Alle zenders". */
+    @Query(
+        "SELECT l.*, c.name AS categoryName, c.country AS country FROM live_channel l JOIN category c ON c.type = 'LIVE' AND c.id = l.categoryId " +
+            "WHERE c.country IN (:countries) AND (:hideAdult = 0 OR c.adult = 0) ORDER BY c.sortIndex, l.sortIndex",
+    )
+    fun lineupRows(countries: List<String>, hideAdult: Boolean): Flow<List<LineupRow>>
 
     @Query("SELECT * FROM live_channel WHERE streamId IN (:ids) GROUP BY streamId")
     suspend fun liveByIds(ids: List<Int>): List<LiveChannelEntity>
@@ -89,68 +99,28 @@ interface CatalogDao {
     )
     suspend fun seriesInYears(from: Int, to: Int, countries: List<String>, hideAdult: Boolean): List<SeriesEntity>
 
-    @Query("SELECT * FROM movie WHERE categoryId = :categoryId ORDER BY sortIndex")
-    fun moviesPaged(categoryId: String): PagingSource<Int, MovieEntity>
-
-    /**
-     * A category's films, one tile per film: language versions of the same title and year (the
-     * provider lists NL-sub, NL-audio and Multi separately) collapse into the first one listed.
-     * SQLite takes the other columns from the row with MIN(sortIndex).
-     */
+    /** Films of these categories, light enough to hold all of them; versions share their titleKey. See [VodRow]. */
     @Query(
-        "SELECT m.*, COUNT(*) AS versions, MIN(m.sortIndex) AS firstSort FROM movie m LEFT JOIN movie_info i ON i.streamId = m.streamId " +
-            "WHERE m.categoryId = :categoryId GROUP BY $FILM_KEY ORDER BY firstSort",
+        "SELECT $FILM_KEY AS titleKey, m.streamId AS id, m.categoryId, m.sortIndex, IFNULL(m.addedAt, 0) AS added, i.genre, i.durationSecs " +
+            "FROM movie m LEFT JOIN movie_info i ON i.streamId = m.streamId WHERE m.categoryId IN (:categoryIds)",
     )
-    fun movieTilesPaged(categoryId: String): PagingSource<Int, MovieTile>
-
+    suspend fun movieRows(categoryIds: List<String>): List<VodRow>
+    /** The same for series, whose versions [nl.jordy.iptv.data.repo.VodCatalog.seriesKey] finds. */
+    @Query("SELECT seriesId, name, year, categoryId, sortIndex, genre FROM series WHERE categoryId IN (:categoryIds)")
+    suspend fun seriesRows(categoryIds: List<String>): List<SeriesRow>
+    /** Every series of a year, to find the versions of one of them. */
+    @Query("SELECT * FROM series WHERE year IS :year")
+    suspend fun seriesOfYear(year: Int?): List<SeriesEntity>
+    /** Which of these versions of a series was watched last; null when none was. */
     @Query(
-        "SELECT m.*, COUNT(*) AS versions, MIN(m.sortIndex) AS firstSort FROM movie m JOIN movie_info i ON i.streamId = m.streamId " +
-            "WHERE m.categoryId = :categoryId AND (i.genre LIKE :pattern OR i.genre LIKE :alt) GROUP BY $FILM_KEY ORDER BY firstSort",
+        "SELECT seriesId FROM (" +
+            "SELECT e.seriesId AS seriesId, p.updatedAt AS at FROM episode e JOIN playback_position p ON p.type = 'SERIES' AND p.itemId = e.episodeId " +
+            "WHERE p.profileId = :profileId AND e.seriesId IN (:seriesIds) " +
+            "UNION ALL SELECT w.seriesId, w.at FROM watched_episode w WHERE w.profileId = :profileId AND w.seriesId IN (:seriesIds)" +
+            ") ORDER BY at DESC LIMIT 1",
     )
-    fun movieTilesPagedByGenre(categoryId: String, pattern: String, alt: String): PagingSource<Int, MovieTile>
+    suspend fun lastWatchedSeries(profileId: Long, seriesIds: List<Int>): Int?
 
-    /**
-     * Films filtered at once by genre or mood ([anyGenre]: any of up to six LIKE patterns, see
-     * [nl.jordy.iptv.data.repo.FilmFilters]) and by running time ([maxSecs], 0 = any length).
-     * A film without details doesn't pass a filter it can't be judged on.
-     */
-    @Query(
-        "SELECT m.*, COUNT(*) AS versions, MIN(m.sortIndex) AS firstSort FROM movie m LEFT JOIN movie_info i ON i.streamId = m.streamId " +
-            "WHERE m.categoryId = :categoryId " +
-            "AND (:anyGenre = 0 OR i.genre LIKE :p1 OR i.genre LIKE :p2 OR i.genre LIKE :p3 OR i.genre LIKE :p4 OR i.genre LIKE :p5 OR i.genre LIKE :p6) " +
-            "AND (:maxSecs = 0 OR (i.durationSecs > 0 AND i.durationSecs <= :maxSecs)) " +
-            "GROUP BY $FILM_KEY ORDER BY firstSort",
-    )
-    fun movieTilesFiltered(
-        categoryId: String, anyGenre: Boolean,
-        p1: String, p2: String, p3: String, p4: String, p5: String, p6: String,
-        maxSecs: Int,
-    ): PagingSource<Int, MovieTile>
-
-    /**
-     * Films › Net toegevoegd: every film in the given countries, newest first, each film once, with the same
-     * genre/mood and length filters as a category. (Was "Recent toegevoegd" on Home.)
-     */
-    @Query(
-        "SELECT m.*, COUNT(*) AS versions, MIN(m.sortIndex) AS firstSort FROM movie m JOIN category c ON c.type = 'MOVIE' AND c.id = m.categoryId " +
-            "LEFT JOIN movie_info i ON i.streamId = m.streamId " +
-            "WHERE c.country IN (:countries) AND (:hideAdult = 0 OR c.adult = 0) AND m.addedAt IS NOT NULL " +
-            "AND (:anyGenre = 0 OR i.genre LIKE :p1 OR i.genre LIKE :p2 OR i.genre LIKE :p3 OR i.genre LIKE :p4 OR i.genre LIKE :p5 OR i.genre LIKE :p6) " +
-            "AND (:maxSecs = 0 OR (i.durationSecs > 0 AND i.durationSecs <= :maxSecs)) " +
-            "GROUP BY $FILM_KEY ORDER BY MAX(m.addedAt) DESC",
-    )
-    fun newMovieTiles(
-        countries: List<String>, hideAdult: Boolean, anyGenre: Boolean,
-        p1: String, p2: String, p3: String, p4: String, p5: String, p6: String,
-        maxSecs: Int,
-    ): PagingSource<Int, MovieTile>
-
-    /** Genres of the newest films, for the chips over Films › Net toegevoegd. */
-    @Query(
-        "SELECT i.genre FROM movie m JOIN category c ON c.type = 'MOVIE' AND c.id = m.categoryId JOIN movie_info i ON i.streamId = m.streamId " +
-            "WHERE c.country IN (:countries) AND (:hideAdult = 0 OR c.adult = 0) AND m.addedAt IS NOT NULL ORDER BY m.addedAt DESC LIMIT 300",
-    )
-    fun newMovieGenres(countries: List<String>, hideAdult: Boolean): Flow<List<String?>>
 
     /**
      * Every version of a film in the whole catalog: the same TMDB id (from the list or the film's
@@ -166,22 +136,6 @@ interface CatalogDao {
     @Query("SELECT * FROM movie WHERE streamId = :streamId LIMIT 1")
     suspend fun movie(streamId: Int): MovieEntity?
 
-    /** A category's films with a genre (from [MovieInfoEntity]), in either of two spellings. */
-    @Query(
-        "SELECT m.* FROM movie m JOIN movie_info i ON i.streamId = m.streamId " +
-            "WHERE m.categoryId = :categoryId AND (i.genre LIKE :pattern OR i.genre LIKE :alt) ORDER BY m.sortIndex",
-    )
-    fun moviesPagedByGenre(categoryId: String, pattern: String, alt: String): PagingSource<Int, MovieEntity>
-    @Query("SELECT i.genre FROM movie m JOIN movie_info i ON i.streamId = m.streamId WHERE m.categoryId = :categoryId")
-    fun movieGenres(categoryId: String): Flow<List<String?>>
-
-    @Query("SELECT * FROM series WHERE categoryId = :categoryId ORDER BY sortIndex")
-    fun seriesPaged(categoryId: String): PagingSource<Int, SeriesEntity>
-    /** A category's series with a genre, in either of two spellings (see [nl.jordy.iptv.data.repo.Genres]). */
-    @Query("SELECT * FROM series WHERE categoryId = :categoryId AND (genre LIKE :pattern OR genre LIKE :alt) ORDER BY sortIndex")
-    fun seriesPagedByGenre(categoryId: String, pattern: String, alt: String): PagingSource<Int, SeriesEntity>
-    @Query("SELECT genre FROM series WHERE categoryId = :categoryId")
-    suspend fun seriesGenres(categoryId: String): List<String?>
     @Query("SELECT * FROM series WHERE seriesId = :seriesId LIMIT 1")
     suspend fun series(seriesId: Int): SeriesEntity?
 
@@ -461,8 +415,8 @@ data class WatchedName(val filmKey: String, val at: Long, val name: String?)
 /** A film with the people from its details, for Zoeken op regisseur of acteur. */
 data class MoviePeopleRow(@Embedded val movie: MovieEntity, val people: String?, val director: String?, val adult: Boolean?)
 
-/** A film tile: the first version of a title in a category, and how many versions it stands for. */
-data class MovieTile(@Embedded val movie: MovieEntity, val versions: Int, val firstSort: Int)
+/** What the Series grid needs of a series, see [CatalogDao.seriesRows]. */
+data class SeriesRow(val seriesId: Int, val name: String, val year: Int?, val categoryId: String, val sortIndex: Int, val genre: String?)
 
 data class MovieVersionRow(@Embedded val movie: MovieEntity, val country: String?)
 

@@ -1,7 +1,6 @@
 package nl.jordy.iptv.data.repo
 
 import android.content.Context
-import androidx.paging.PagingSource
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.flow.first
@@ -122,12 +121,10 @@ class MovieEnricherTest {
     fun `the genre filter shows only matching films, and Alle stays complete`() = runTest {
         enricher.run(creds, intervalMs = 0)
         val dao = db.catalog()
-        fun ids(source: PagingSource<Int, MovieEntity>) = kotlinx.coroutines.runBlocking {
-            (source.load(PagingSource.LoadParams.Refresh(null, 50, false)) as PagingSource.LoadResult.Page).data.map { it.streamId }
-        }
-        val (a, b) = Genres.patterns("Actie")
-        assertEquals(listOf(2, 4, 6), ids(dao.moviesPagedByGenre("nl", a, b)))
-        assertEquals((1..6).toList(), ids(dao.moviesPaged("nl")))
-        assertEquals(listOf("Komedie", "Thriller", "Actie").toSet(), Genres.top(dao.movieGenres("nl").first()).toSet())
+        val titles = VodCatalog.titles(dao.movieRows(listOf("nl")), mapOf("nl" to "BIOSCOOP"))
+        fun ids(genre: String?) = VodCatalog.filter(titles, null, emptyList(), genre).map { it.id }.sorted()
+        assertEquals(listOf(2, 4, 6), ids("Actie"))
+        assertEquals((1..6).toList(), ids(null))
+        assertEquals(setOf("Komedie", "Thriller", "Actie"), VodCatalog.topGenres(titles, null).toSet())
     }
 }
