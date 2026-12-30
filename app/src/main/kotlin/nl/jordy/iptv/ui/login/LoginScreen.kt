@@ -35,6 +35,7 @@ import nl.jordy.iptv.data.xtream.LoginResult
 import nl.jordy.iptv.data.xtream.XtreamClient
 import nl.jordy.iptv.data.xtream.XtreamCredentials
 import nl.jordy.iptv.ui.components.PrimaryButton
+import nl.jordy.iptv.ui.components.SecondaryButton
 import nl.jordy.iptv.ui.components.TvTextField
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.size
@@ -44,6 +45,7 @@ import nl.jordy.iptv.ui.theme.SafeArea
 import nl.jordy.iptv.ui.theme.TextSecondary
 import javax.inject.Inject
 import nl.jordy.iptv.data.auth.SubscriptionData
+import nl.jordy.iptv.data.handover.Handover
 
 data class LoginState(val busy: Boolean = false, val error: String? = null, val done: Boolean = false)
 
@@ -52,7 +54,24 @@ class LoginViewModel @Inject constructor(
     private val client: XtreamClient,
     private val store: CredentialStore,
     private val subscription: SubscriptionData,
+    private val handover: Handover,
 ) : ViewModel() {
+    private val _offered = MutableStateFlow<Boolean?>(null)
+    /** The ordinary BUIS on this tv is logged in: one press instead of typing. Null until that is known. */
+    val offered = _offered.asStateFlow()
+
+    init {
+        viewModelScope.launch { _offered.value = handover.offered() }
+    }
+
+    fun takeOver() {
+        if (_state.value.busy) return
+        _state.value = LoginState(busy = true)
+        viewModelScope.launch {
+            if (handover.fetch()) handover.restart() else _state.value = LoginState(error = "Overnemen van BUIS is niet gelukt. Probeer het nog eens of log zelf in.")
+        }
+    }
+
     private val _state = MutableStateFlow(LoginState())
     val state = _state.asStateFlow()
 
@@ -92,9 +111,13 @@ fun LoginScreen(onLoggedIn: () -> Unit, vm: LoginViewModel = hiltViewModel()) {
     var username by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     val first = remember { FocusRequester() }
+    val takeOver = remember { FocusRequester() }
+    val offered by vm.offered.collectAsStateWithLifecycle()
 
     LaunchedEffect(state.done) { if (state.done) onLoggedIn() }
-    LaunchedEffect(Unit) { first.requestFocus() }
+    var typing by remember { mutableStateOf(false) }
+    val form = offered == false || typing
+    LaunchedEffect(offered, form) { if (form) first.requestFocus() else if (offered == true) takeOver.requestFocus() }
 
     Box(Modifier.fillMaxSize().padding(SafeArea), contentAlignment = Alignment.Center) {
         Column(Modifier.width(560.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -102,15 +125,23 @@ fun LoginScreen(onLoggedIn: () -> Unit, vm: LoginViewModel = hiltViewModel()) {
                 Image(painterResource(R.drawable.ic_buis), contentDescription = "BUIS", modifier = Modifier.size(88.dp))
                 Text("  Beste Unieke IPTV Stream", style = MaterialTheme.typography.bodyLarge, color = TextSecondary)
             }
-            Text("Log in met je IPTV-abonnement (Xtream Codes).", style = MaterialTheme.typography.titleLarge)
-            TvTextField("Serveradres", server, { server = it }, Modifier.focusRequester(first), keyboardType = KeyboardType.Uri)
-            TvTextField("Gebruikersnaam", username, { username = it })
-            TvTextField(
-                "Wachtwoord", password, { password = it },
-                password = true, keyboardType = KeyboardType.Password, imeAction = ImeAction.Done,
-                onImeAction = { vm.login(server, username, password) },
-            )
-            PrimaryButton(if (state.busy) "Bezig met controleren…" else "Inloggen", { vm.login(server, username, password) }, enabled = !state.busy)
+            if (offered == true && !typing) {
+                Text("BUIS op deze tv is al ingelogd.", style = MaterialTheme.typography.titleLarge)
+                Text("Je login, profielen, favorieten, kijkgeschiedenis en instellingen komen mee. BUIS zelf verandert niet.", style = MaterialTheme.typography.bodyLarge, color = TextSecondary)
+                PrimaryButton(if (state.busy) "Bezig…" else "Overnemen van BUIS", vm::takeOver, Modifier.focusRequester(takeOver), enabled = !state.busy)
+                SecondaryButton("Zelf inloggen", { typing = true })
+            }
+            if (form) {
+                Text("Log in met je IPTV-abonnement (Xtream Codes).", style = MaterialTheme.typography.titleLarge)
+                TvTextField("Serveradres", server, { server = it }, Modifier.focusRequester(first), keyboardType = KeyboardType.Uri)
+                TvTextField("Gebruikersnaam", username, { username = it })
+                TvTextField(
+                    "Wachtwoord", password, { password = it },
+                    password = true, keyboardType = KeyboardType.Password, imeAction = ImeAction.Done,
+                    onImeAction = { vm.login(server, username, password) },
+                )
+                PrimaryButton(if (state.busy) "Bezig met controleren…" else "Inloggen", { vm.login(server, username, password) }, enabled = !state.busy)
+            }
             state.error?.let { Text(it, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.error) }
         }
     }

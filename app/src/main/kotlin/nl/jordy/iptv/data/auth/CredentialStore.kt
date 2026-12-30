@@ -57,6 +57,9 @@ class CredentialStore @Inject constructor(@ApplicationContext private val contex
         store.updateData { c }
     }
 
+    /** A login taken over from BUIS, locked with this app's own key: the contents for its file. */
+    fun seal(json: String, aad: String): ByteArray = aead.encrypt(json.toByteArray(), aad.toByteArray())
+
     suspend fun clear() {
         store.updateData { null }
     }

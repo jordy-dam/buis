@@ -6,6 +6,10 @@
     <uses-feature android:name="android.software.leanback" android:required="true" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
 
+    <!-- The ordinary BUIS on the same tv, to take over its login and profiles. -->
+    <queries>
+        <provider android:authorities="nl.jordy.iptv.handover" />
+    </queries>
     <application
         android:name=".IptvApp"
         android:allowBackup="false"

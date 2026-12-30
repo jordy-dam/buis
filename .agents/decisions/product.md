@@ -388,6 +388,11 @@ Follow-up (same day, Jordy: "dan blijft tv bij mekaar"): no row of its own after
 **Decision:** same drawing, now chrome ring and letters with blue light (`docs/brand/shine.py`, run by `make-logo.sh`); icon, launcher banner, "Wie kijkt er?", login and Instellingen. It stays blue in every look. The flat one is kept as `docs/brand/buis-logo-classic.png`.
 **Why:** Jordy: "moeten we het buis logo nog wat pimpen? meer shiny?"
 
+## 2026-12-30 — Take over login and profiles from BUIS (BUIS Vibe)
+**Decision:** BUIS gets `HandoverProvider` (authority `nl.jordy.iptv.handover`): read-only, and it checks that the caller is signed with the same key. Vibe offers "Overnemen van BUIS" on the login screen and under Instellingen → Abonnement (behind the grown-up's PIN, like Alles wissen). `Handover` puts database, settings and re-encrypted logins ready in `files/handover`, restarts, and `install` moves them into place in `attachBaseContext`, before anything opens. A copy once, no sync.
+**Limits:** needs SQLite with `VACUUM INTO` (Android 11+). BUIS must not have a newer schema than Vibe; then nothing is taken over.
+**Alternatives rejected:** copying files with adb (the login is locked with a key only BUIS has); one app id for both (Vibe would replace BUIS).
+
 ## 2026-12-30 — BUIS intro, seasons on the large text, no Miniseries (BUIS Vibe)
 **Decision:** (1) A new start opens with `BuisIntro`: a picture tube switching on, about 2 s, without sound; any key skips it, 4 s at most on a slow tv. Android's own splash is plain black so the logo doesn't come twice. (2) A series under focus says "3 seizoenen" (Series, Zoeken, Favorieten, Voor jou): from the stored episodes at once, else asked from the provider once you stay on it. (3) No Miniseries filter.
 **Why:** Jordy asked for something like Netflix's logo intro, and for the seasons without opening the title. The provider has no miniseries category or genre (123 series lists, 21,695 series; 71 say so in their story), and one season isn't a miniseries: it may just be new.

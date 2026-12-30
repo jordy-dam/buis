@@ -26,6 +26,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import nl.jordy.iptv.BuildConfig
 import nl.jordy.iptv.data.epg.EpgGuide
+import nl.jordy.iptv.data.handover.Handover
 import nl.jordy.iptv.data.epg.XmltvProbe
 import nl.jordy.iptv.data.settings.CountryFilter
 import nl.jordy.iptv.data.profile.Pin
@@ -63,6 +64,7 @@ import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Logout
 import androidx.compose.material.icons.filled.DeleteForever
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Wallpaper
 import androidx.compose.ui.window.DialogProperties
@@ -175,6 +177,7 @@ class SettingsViewModel @Inject constructor(
     private val credentials: CredentialStore,
     private val subscription: SubscriptionData,
     private val db: AppDatabase,
+    private val handover: Handover,
     private val library: LibraryRepository,
     private val epg: EpgRepository,
     private val guide: EpgGuide,
@@ -330,8 +333,14 @@ class SettingsViewModel @Inject constructor(
     fun cycleBedtimeDays() = viewModelScope.launch { profiles.update { it.copy(bedtimeDays = Bedtime.nextDays(it.bedtimeDays)) } }
     fun cycleBreakLength() = viewModelScope.launch { profiles.update { it.copy(breakLength = BreakTimer.nextChoice(it.breakLength, BreakTimer.LENGTHS)) } }
 
+    // Above init, which already fills them.
+    val takeOverOffered = MutableStateFlow(false)
+    /** What the take-over is doing or why it failed; when it works the app restarts. */
+    val takeOverStatus = MutableStateFlow<String?>(null)
+
     init {
         viewModelScope.launch {
+            launch { takeOverOffered.value = handover.offered() }
             val c = credentials.current()
             val dao = db.catalog()
             val nl = Locale.forLanguageTag("nl-NL")
@@ -356,6 +365,11 @@ class SettingsViewModel @Inject constructor(
      */
     /** Grown-up PINs that guard "Alles wissen" once a kids profile exists (same rule as managing profiles). */
     suspend fun wipeLock(): List<String> = ProfileRepository.managementLock(profiles.all())
+
+    fun takeOver() = viewModelScope.launch {
+        takeOverStatus.value = "Bezig met overnemen…"
+        if (handover.fetch()) handover.restart() else takeOverStatus.value = "Niet gelukt. Er is niets veranderd."
+    }
 
     fun wipeAll(then: () -> Unit) = viewModelScope.launch {
         subscription.wipeAll()
@@ -398,12 +412,17 @@ fun SettingsScreen(onRefreshCatalog: () -> Unit, onLoggedOut: () -> Unit, onEdit
     val profileName by vm.profileName.collectAsStateWithLifecycle()
     val profile by vm.profile.collectAsStateWithLifecycle()
     val countries by vm.countries.collectAsStateWithLifecycle()
+    val takeOverOffered by vm.takeOverOffered.collectAsStateWithLifecycle()
+    val takeOverStatus by vm.takeOverStatus.collectAsStateWithLifecycle()
+    var confirmTakeOver by remember { mutableStateOf(false) }
     val epgCheck by vm.epgCheck.collectAsStateWithLifecycle()
     val guideStatus by vm.guideStatus.collectAsStateWithLifecycle()
     val filmInfo by vm.filmInfo.collectAsStateWithLifecycle()
     var confirmLogout by remember { mutableStateOf(false) }
     var confirmWipe by remember { mutableStateOf(false) }
     var wipePin by remember { mutableStateOf<List<String>?>(null) }
+    /** What the grown-up's PIN opens: wiping, or taking over (which replaces the profiles too). */
+    var pinOpens by remember { mutableStateOf<() -> Unit>({}) }
     var pickCountries by remember { mutableStateOf(false) }
     var editFollows by remember { mutableStateOf(false) }
     val followTerms by vm.followTerms.collectAsStateWithLifecycle()
@@ -591,6 +610,19 @@ fun SettingsScreen(onRefreshCatalog: () -> Unit, onLoggedOut: () -> Unit, onEdit
                     SettingRow("Profielfiguren", "Van game-icons.net, door Lorc, Delapouite en DarkZaitzev. Licentie: CC BY 3.0, zonder achtergrond gebruikt.", leading = Icons.Filled.Person)
                     SettingRow("Server", value = state.server, leading = Icons.Filled.Dns)
                     SettingRow("Gebruiker", value = state.username, leading = Icons.Filled.AccountCircle)
+                    if (takeOverOffered) {
+                        SettingRow(
+                            "Overnemen van BUIS",
+                            takeOverStatus ?: "Login, profielen en instellingen van de gewone BUIS op deze tv",
+                            leading = Icons.Filled.Download,
+                            onClick = {
+                                scope.launch {
+                                    val lock = vm.wipeLock()
+                                    if (lock.isEmpty()) confirmTakeOver = true else { pinOpens = { confirmTakeOver = true }; wipePin = lock }
+                                }
+                            },
+                        )
+                    }
                     SettingRow("Uitloggen", leading = Icons.Filled.Logout, onClick = { confirmLogout = true }, destructive = true, modifier = top)
                     SettingRow(
                         "Alles wissen",
@@ -598,7 +630,7 @@ fun SettingsScreen(onRefreshCatalog: () -> Unit, onLoggedOut: () -> Unit, onEdit
                         onClick = {
                             scope.launch {
                                 val lock = vm.wipeLock()
-                                if (lock.isEmpty()) confirmWipe = true else wipePin = lock
+                                if (lock.isEmpty()) confirmWipe = true else { pinOpens = { confirmWipe = true }; wipePin = lock }
                             }
                         },
                         destructive = true,
@@ -667,9 +699,20 @@ fun SettingsScreen(onRefreshCatalog: () -> Unit, onLoggedOut: () -> Unit, onEdit
         PinDialog(
             title = "Pincode van een volwassene",
             onPin = { pin ->
-                if (hashes.any { Pin.verify(pin, it) }) { wipePin = null; confirmWipe = true; null } else "Onjuiste pincode"
+                if (hashes.any { Pin.verify(pin, it) }) { wipePin = null; pinOpens(); null } else "Onjuiste pincode"
             },
             onDismiss = { wipePin = null },
+        )
+    }
+    if (confirmTakeOver) {
+        ConsequenceDialog(
+            title = "Overnemen van BUIS?",
+            keeps = listOf("BUIS zelf: daar verandert niets"),
+            loses = listOf("Profielen, favorieten en kijkgeschiedenis die je in deze app hebt gemaakt"),
+            note = "Daarvoor in de plaats komt alles uit BUIS. Daarna lopen de twee apps los van elkaar.",
+            confirm = "Overnemen",
+            onConfirm = { confirmTakeOver = false; vm.takeOver() },
+            onDismiss = { confirmTakeOver = false },
         )
     }
     if (confirmWipe) {

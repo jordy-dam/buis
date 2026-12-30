@@ -38,7 +38,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         WatchedEpisodeEntity::class,
         WaitEntity::class,
     ],
-    version = 37,
+    version = AppDatabase.VERSION,
     exportSchema = true,
     autoMigrations = [
         AutoMigration(from = 1, to = 2, spec = AppDatabase.CatalogResync::class),
@@ -204,6 +204,8 @@ abstract class AppDatabase : RoomDatabase() {
     }
 
     companion object {
+        const val VERSION = 37
+
         /**
          * Channels keep their "HD" badge from now on (HD and SD versions looked the same): the catalog
          * is emptied so the next launch re-syncs it with the badges. Nothing else changes.
