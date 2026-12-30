@@ -108,6 +108,7 @@ object GuideSources {
             country = country ?: o.country,
             director = director ?: o.director,
             cast = cast ?: o.cast,
+            imageUrl = imageUrl ?: o.imageUrl,
         )
     }
 

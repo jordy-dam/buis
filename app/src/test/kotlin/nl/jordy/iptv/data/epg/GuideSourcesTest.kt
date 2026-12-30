@@ -41,7 +41,7 @@ class GuideSourcesTest {
         val share = listOf(
             EpgProgrammeEntity(
                 "24kitchen", 50, 100, "Top Chef", "De laatste vijf chefs reizen naar Macau.",
-                subtitle = "Holy Macau!", episode = "S16 E13", year = "2018", genres = "Culinair", country = "US", cast = "Padma Lakshmi",
+                subtitle = "Holy Macau!", episode = "S16 E13", year = "2018", genres = "Culinair", country = "US", cast = "Padma Lakshmi", imageUrl = "https://x.nl/chef.jpg",
             ),
             EpgProgrammeEntity("24kitchen", 100, 150, "Iets anders", null, genres = "Reizen"),
         )
@@ -52,6 +52,7 @@ class GuideSourcesTest {
         assertEquals("Holy Macau!", chef.subtitle)
         assertEquals("S16 E13", chef.episode)
         assertEquals("Padma Lakshmi", chef.cast)
+        assertEquals("only the second guide has pictures", "https://x.nl/chef.jpg", chef.imageUrl)
         assertEquals("the first guide's times stay", 50L, chef.start)
     }
 
