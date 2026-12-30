@@ -136,6 +136,7 @@ import nl.jordy.iptv.ui.components.PrimaryButton
 import nl.jordy.iptv.ui.components.SecondaryButton
 import nl.jordy.iptv.ui.theme.onLight
 import nl.jordy.iptv.ui.theme.Brand
+import nl.jordy.iptv.ui.theme.OnBrand
 import nl.jordy.iptv.ui.theme.BrandText
 import nl.jordy.iptv.ui.theme.TextPrimary
 import nl.jordy.iptv.ui.components.AvatarCircle
@@ -146,7 +147,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.res.painterResource
-import nl.jordy.iptv.ui.theme.SurfaceRaised
 import nl.jordy.iptv.data.settings.PlaybackQuality
 import nl.jordy.iptv.data.xtream.SpeedResult
 import nl.jordy.iptv.data.xtream.SpeedTest
@@ -312,7 +312,7 @@ class SettingsViewModel @Inject constructor(
 
     fun toggleOnlyPreferred() = viewModelScope.launch { profiles.update { it.copy(onlyPreferred = !it.onlyPreferred) } }
     fun toggleAutoSwitch() = viewModelScope.launch { profiles.update { it.copy(autoSwitch = !it.autoSwitch) } }
-    fun cycleLook() = viewModelScope.launch { profiles.update { it.copy(look = (it.look + 1) % Look.entries.size) } }
+    fun cycleLook() = viewModelScope.launch { profiles.update { it.copy(look = Look.of(it.look).next().ordinal) } }
     fun cycleCar() = viewModelScope.launch { profiles.update { it.copy(car = (it.car + 1) % GarageCar.entries.size) } }
     fun cycleSleepTimer() = viewModelScope.launch {
         // Debug builds add 2 minutes, to see the warning without waiting half an hour.
@@ -588,6 +588,7 @@ fun SettingsScreen(onRefreshCatalog: () -> Unit, onLoggedOut: () -> Unit, onEdit
                 Section.HOME -> BioscoopRows(top, bioscoopVm)
                 Section.ACCOUNT -> {
                     SettingRow("Versie", "${BuildConfig.VERSION_NAME} · ${BuildConfig.GIT_SHA} · ${BuildConfig.BUILD_DATE}", leading = Icons.Filled.Info)
+                    SettingRow("Profielfiguren", "Van game-icons.net, door Lorc, Delapouite en DarkZaitzev. Licentie: CC BY 3.0, zonder achtergrond gebruikt.", leading = Icons.Filled.Person)
                     SettingRow("Server", value = state.server, leading = Icons.Filled.Dns)
                     SettingRow("Gebruiker", value = state.username, leading = Icons.Filled.AccountCircle)
                     SettingRow("Uitloggen", leading = Icons.Filled.Logout, onClick = { confirmLogout = true }, destructive = true, modifier = top)
@@ -715,8 +716,9 @@ private fun SectionItem(section: Section, summary: String, selected: Boolean, on
         onClick = { focus.moveFocus(FocusDirection.Right) },
         modifier = modifier.fillMaxWidth().onFocusChanged { if (it.isFocused) onFocus() },
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.02f),
-        colors = Focus.bar(if (selected) SurfaceRaised else androidx.compose.ui.graphics.Color.Transparent),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
+        colors = Focus.choice(selected),
+        border = Focus.outline(10.dp),
     ) {
         Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             androidx.tv.material3.Icon(section.icon, contentDescription = null, tint = androidx.tv.material3.LocalContentColor.current, modifier = Modifier.padding(end = 14.dp).size(22.dp))
@@ -811,8 +813,9 @@ internal fun SettingRow(
         onClick = onClick,
         modifier = modifier.fillMaxWidth(),
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.02f),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
         colors = Focus.bar(),
+        border = Focus.outline(10.dp),
     ) { content() }
 }
 
@@ -822,7 +825,7 @@ private fun Switch(on: Boolean, modifier: Modifier = Modifier) {
         modifier.size(width = 44.dp, height = 24.dp).background(if (on) Brand else SwitchOff, RoundedCornerShape(50)).padding(3.dp),
         contentAlignment = if (on) Alignment.CenterEnd else Alignment.CenterStart,
     ) {
-        Box(Modifier.size(18.dp).background(TextPrimary, CircleShape))
+        Box(Modifier.size(18.dp).background(if (on) OnBrand else TextPrimary, CircleShape))
     }
 }
 

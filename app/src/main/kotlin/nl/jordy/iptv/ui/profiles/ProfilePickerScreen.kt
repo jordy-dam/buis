@@ -1,5 +1,18 @@
 package nl.jordy.iptv.ui.profiles
 
+import androidx.annotation.DrawableRes
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.layout.ContentScale
+import nl.jordy.iptv.ui.components.avatarColor
+import nl.jordy.iptv.ui.components.lit
+import nl.jordy.iptv.ui.theme.Background
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.focusGroup
@@ -191,6 +204,10 @@ internal fun PickerLayout(
     val twoRows = tiles.size > 5
     val perRow = if (twoRows) (tiles.size + 1) / 2 else tiles.size
     val size = if (twoRows) 80.dp else 88.dp
+    // The room takes the colour of whoever is under focus.
+    var lit by remember { mutableStateOf(profiles.firstOrNull()?.avatar ?: AvatarAdd) }
+    Box(Modifier.fillMaxSize()) {
+    PickerBackdrop(avatarColor(lit).lit())
     Column(
         modifier.fillMaxSize().padding(SafeArea),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -208,7 +225,7 @@ internal fun PickerLayout(
                 Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
                     row.forEach { p ->
                         if (p == null) {
-                            AvatarTile(name = "Toevoegen", avatar = AvatarAdd, symbol = "+", size = size, onClick = onAdd)
+                            AvatarTile(name = "Toevoegen", avatar = AvatarAdd, symbol = "+", size = size, onClick = onAdd, modifier = Modifier.onFocusChanged { if (it.isFocused) lit = AvatarAdd })
                         } else {
                             // Kids wins over a PIN: a kids profile with a PIN is still a kids profile first.
                             val (badge, what) = when {
@@ -224,7 +241,7 @@ internal fun PickerLayout(
                                 badge = badge,
                                 badgeDescription = what,
                                 gadget = p.gadget,
-                                modifier = Modifier.focusRequester(focus[profiles.indexOf(p)]),
+                                modifier = Modifier.focusRequester(focus[profiles.indexOf(p)]).onFocusChanged { if (it.isFocused) lit = p.avatar },
                                 onClick = { onProfile(p) },
                             )
                         }
@@ -233,6 +250,29 @@ internal fun PickerLayout(
             }
         }
         SecondaryButton(if (managing) "Klaar" else "Profielen beheren", onManage)
+    }
+    }
+}
+
+/** A picture behind "Wie kijkt er?", 16:9; null draws only the light. */
+@DrawableRes
+private val PICKER_PHOTO: Int? = null
+
+/** Light from behind the faces in the colour of the one under focus, falling off to dark at the edges. */
+@Composable
+private fun PickerBackdrop(light: Color) {
+    val background = Background
+    Box(Modifier.fillMaxSize().background(background)) {
+        PICKER_PHOTO?.let { Image(painterResource(it), contentDescription = null, contentScale = ContentScale.Crop, alpha = 0.6f, modifier = Modifier.fillMaxSize()) }
+        Canvas(Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+            drawRect(Brush.radialGradient(0f to light.copy(alpha = 0.34f), 0.45f to light.copy(alpha = 0.13f), 1f to Color.Transparent, center = Offset(w / 2, h * 0.52f), radius = w * 0.55f))
+            // The floor: a flat pool of the same light, so the faces stand somewhere.
+            scale(1f, 0.16f, pivot = Offset(w / 2, h)) {
+                drawCircle(Brush.radialGradient(0f to light.copy(alpha = 0.45f), 1f to Color.Transparent, center = Offset(w / 2, h), radius = w * 0.5f), radius = w * 0.5f, center = Offset(w / 2, h))
+            }
+        }
     }
 }
 
