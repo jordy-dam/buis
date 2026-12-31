@@ -86,4 +86,87 @@ class MoreLikeThisTest {
         assertEquals(20, got.size)
         assertTrue("took $ms ms", ms < 5_000)
     }
+
+    /** Each film's next part, from the first on, until there is none. */
+    private fun chain(films: List<Taste.Film>, dates: Map<Int, String> = emptyMap()): List<String> {
+        var at = films.first()
+        val seen = mutableListOf(at.title)
+        while (seen.size <= films.size) {
+            val row = listOf(MoreLikeThis.Match(at, part = false)) + MoreLikeThis.pick(at, films.shuffled() + romance + inception, emptySet())
+            at = MoreLikeThis.next(MoreLikeThis.dated(row, dates)) ?: return seen
+            seen += at.title
+        }
+        error("a loop: $seen")
+    }
+
+    @Test
+    fun `the next part follows the release, two parts in one year by their dates`() {
+        val revolutions = film("The Matrix Revolutions", 2003, director = "Lana Wachowski", cast = listOf("Keanu Reeves"))
+        // Titled the other way round than they came out, so only the date can tell.
+        val first = reloaded.copy(title = "The Matrix Zwei", key = "z")
+        val dates = mapOf(first.streamId to "2003-05-15", revolutions.streamId to "2003-11-05")
+        assertEquals(listOf("The Matrix", "The Matrix Zwei", "The Matrix Revolutions", "The Matrix Resurrections"), chain(listOf(matrix, first, revolutions, resurrections), dates))
+        val row = listOf(MoreLikeThis.Match(matrix, false)) + MoreLikeThis.pick(matrix, listOf(first, revolutions, resurrections), emptySet())
+        assertEquals("only those two need looking up", setOf(first, revolutions), MoreLikeThis.undated(row).toSet())
+    }
+
+    @Test
+    fun `Die Hard goes on under titles that start differently`() {
+        fun hard(title: String, year: Int) = film(title, year, listOf("Actie"), "Regisseur $year", listOf("Bruce Willis"))
+        val films = listOf(hard("Die Hard", 1988), hard("Die Hard 2", 1990), hard("Die Hard with a Vengeance", 1995), hard("Live Free or Die Hard", 2007), hard("A Good Day to Die Hard", 2013))
+        assertEquals(films.map { it.title }, chain(films))
+        assertEquals("another film with the same actor is no part", emptyList<String>(), MoreLikeThis.pick(films[0], listOf(hard("The Sixth Sense", 1999)), emptySet()).filter { it.part }.map { it.film.title })
+    }
+
+    @Test
+    fun `The Hunger Games run to their last part`() {
+        val games = listOf(
+            film("The Hunger Games", 2012, director = "Gary Ross", cast = listOf("Jennifer Lawrence")),
+            film("The Hunger Games: Catching Fire", 2013, director = "Francis Lawrence", cast = listOf("Jennifer Lawrence")),
+            film("The Hunger Games: Mockingjay - Part 1", 2014, director = "Francis Lawrence", cast = listOf("Jennifer Lawrence")),
+            film("The Hunger Games: Mockingjay - Part 2", 2015, director = "Francis Lawrence", cast = listOf("Jennifer Lawrence")),
+            film("The Hunger Games: The Ballad of Songbirds & Snakes", 2023, director = "Francis Lawrence", cast = listOf("Rachel Zegler")),
+        )
+        assertEquals(games.map { it.title }, chain(games))
+    }
+
+    @Test
+    fun `a look-alike is never the next part`() {
+        assertEquals(null, MoreLikeThis.next(listOf(MoreLikeThis.Match(matrix, false)) + MoreLikeThis.pick(matrix, listOf(inception, wick), emptySet())))
+    }
+
+    // As providers name them: with a number, with only the subtitle, or known by TMDB id alone.
+    private val saga = listOf(
+        film("Star Wars: Episode I - The Phantom Menace", 1999), film("Star Wars: Attack of the Clones 4K - 2002", 2002),
+        film("Star Wars: Episode III - Revenge of the Sith", 2005), film("Star Wars", 1977), film("The Empire Strikes Back", 1980),
+        film("Star Wars: De terugkeer van de Jedi", 1983).copy(key = "1892"), film("Star Wars: Episode VII - The Force Awakens", 2015),
+        film("Star Wars: The Last Jedi", 2017), film("Star Wars: The Rise of Skywalker", 2019),
+    )
+    private val rogueOne = film("Rogue One: A Star Wars Story", 2016, director = "Gareth Edwards", cast = listOf("Felicity Jones"))
+    private val solo = film("Solo: A Star Wars Story", 2018, director = "Ron Howard", cast = listOf("Alden Ehrenreich"))
+
+    @Test
+    fun `Star Wars goes by episode number, I to IX, and stops there`() {
+        assertEquals(saga.map { it.title }, chain(saga))
+        val last = listOf(MoreLikeThis.Match(saga.last(), false)) + MoreLikeThis.pick(saga.last(), saga + rogueOne + solo, emptySet())
+        assertEquals("a spin-off is no tenth episode", null, MoreLikeThis.next(last))
+    }
+
+    @Test
+    fun `Rogue One and Solo are shown with Star Wars, after the episodes`() {
+        val got = MoreLikeThis.pick(saga[3], (saga + solo + rogueOne + inception).shuffled(), emptySet())
+        assertEquals(listOf(5, 6, 7, 8, 9, 1, 2, 3).map { saga[it - 1].title } + listOf(rogueOne.title, solo.title), got.filter { it.part }.map { it.film.title })
+        val fromRogue = MoreLikeThis.pick(rogueOne, saga + solo, emptySet())
+        assertEquals("and back", saga.map { it.title } + solo.title, fromRogue.filter { it.part }.map { it.film.title })
+        assertEquals("no next after a spin-off", null, MoreLikeThis.next(listOf(MoreLikeThis.Match(rogueOne, false)) + fromRogue))
+    }
+
+    @Test
+    fun `parodies, documentaries and a second version of an episode are no parts of Star Wars`() {
+        val odd = listOf(
+            film("LEGO Star Wars: Episode V", 2009), film("Robot Chicken: Star Wars Episode III", 2010),
+            film("Star Wars: The Legacy Revealed", 2007, listOf("Documentaire")), film("Star Wars: Episode IV - Een nieuwe hoop", 1978), film("Solo", 2008),
+        )
+        assertEquals(emptyList<String>(), MoreLikeThis.pick(saga[3], odd, emptySet()).filter { it.part }.map { it.film.title })
+    }
 }

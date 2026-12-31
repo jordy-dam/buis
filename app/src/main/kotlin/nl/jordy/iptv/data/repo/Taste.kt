@@ -74,6 +74,8 @@ object Taste {
         val cast: List<String>,
         val versions: Int = 1,
         val durationSecs: Int? = null,
+        /** "2003-05-15", for the order of a film series. */
+        val released: String? = null,
     )
 
     data class Vote(val film: Film, val vote: Int)
@@ -367,7 +369,7 @@ object Taste {
 
     fun film(r: TasteFilmRow) = Film(
         key = r.filmKey, streamId = r.streamId, title = r.name, posterUrl = r.posterUrl, year = yearOf(r.year, r.name), rating = r.rating,
-        genres = Genres.split(r.genre), directors = names(r.director), cast = names(r.cast), versions = r.versions, durationSecs = r.durationSecs,
+        genres = Genres.split(r.genre), directors = names(r.director), cast = names(r.cast), versions = r.versions, durationSecs = r.durationSecs, released = r.releaseDate,
     )
 }
 

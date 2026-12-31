@@ -34,17 +34,18 @@ object FilmSeries {
     }
 
     /**
-     * The indexes in [all] of the other parts of [film]'s series, in order of release. Stricter than
+     * The indexes in [all] of the other parts of [film]'s series, in no order. Stricter than
      * [order]: that sorts a handful of search results, this goes through the whole catalog, where two
      * words in common say little ("New York Minute", "New York Stories"). So a numbered part, or
      * someone in common.
      */
     fun partsOf(film: Film, all: List<Film>): List<Int> {
         val mine = words(film.title)
-        val lead = mine.firstOrNull() ?: return emptyList()
-        // Taking a title apart is slow and there are thousands: only those that could match at all.
-        val rawLead = Taste.displayTitle(film.title).lowercase().split(Regex("[^\\p{L}\\p{N}]+")).firstOrNull { words(it) == listOf(lead) } ?: lead
-        val possible = all.indices.filter { all[it].title.contains(lead, ignoreCase = true) || all[it].title.contains(rawLead, ignoreCase = true) }
+        // Taking a title apart is slow and there are thousands: only those that could match at all. As
+        // written and without accents, any telling word: "Live Free or Die Hard" starts differently.
+        val raw = Taste.displayTitle(film.title).lowercase().split(Regex("[^\\p{L}\\p{N}]+")).filter { words(it).isNotEmpty() }
+        val keys = (mine + raw).distinct().let { all -> all.filter { it.length >= 3 }.ifEmpty { all } }
+        val possible = all.indices.filter { i -> keys.any { all[i].title.contains(it, ignoreCase = true) } }
             .associateWith { words(all[it].title) }
         // From part to part: "Matrix Reloaded" and "Matrix Resurrections" only meet in "The Matrix".
         val found = LinkedHashSet<Int>()
@@ -59,13 +60,16 @@ object FilmSeries {
                 break
             }
         }
-        return found.sortedWith(compareBy({ all[it].released ?: "9999" }, { Taste.part(all[it].title, null)?.second ?: 1 }))
+        return found.toList()
     }
 
     private fun samePart(a: Film, aw: List<String>, b: Film, bw: List<String>): Boolean {
-        if (!related(a, aw, b, bw, loose = false)) return false
-        return a.people.orEmpty().any { it in b.people.orEmpty() } || isNumbered(a, b)
+        if (isNumbered(a, b)) return true
+        return a.people.orEmpty().any { it in b.people.orEmpty() } && (related(a, aw, b, bw, loose = false) || holds(aw, bw) || holds(bw, aw))
     }
+
+    /** "Die Hard" inside "Live Free or Die Hard"; one word is too little to go on. */
+    private fun holds(short: List<String>, long: List<String>) = short.size >= 2 && long.windowed(short.size).any { it == short }
 
     /** "Scream" and "Scream 2": one title, another number. */
     private fun isNumbered(a: Film, b: Film): Boolean {
@@ -74,7 +78,7 @@ object FilmSeries {
         return pa.first == pb.first && pa.second != pb.second
     }
 
-    private fun isFull(date: String?) = date != null && date.length >= 10
+    fun isFull(date: String?) = date != null && date.length >= 10
 
     private fun sorted(group: List<Int>, films: List<Film>): List<Int> {
         val parts = group.associateWith { Taste.part(films[it].title, null) }

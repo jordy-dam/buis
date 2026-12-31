@@ -140,7 +140,9 @@ data class PlayerUiState(
     val series: String? = null,
     /** Episodes: there is a next one ("S1 · A4"), for the bar's button. */
     val nextCode: String? = null,
-    /** Episodes: past [Autoplay.CREDITS_FRACTION], so Down goes straight to the next episode. */
+    /** Films: the title of the next part of the series. */
+    val nextPart: String? = null,
+    /** The credits probably run and there is a next episode or part, so Down goes straight to it. */
     val nearEnd: Boolean = false,
     /** Live: the stream dropped and the player is getting it back. */
     val reconnecting: Boolean = false,
@@ -180,6 +182,7 @@ private const val NOW_ON_TV_DELAY_MS = 1_500L
 
 /** After a film starts, before "Meer zoals deze" is worked out: it goes through the whole catalog. */
 private const val MORE_LIKE_DELAY_MS = 5_000L
+private const val MAX_DATES = 10
 
 /** [TrackOption.group] of an OpenSubtitles file not fetched yet. */
 private const val ONLINE = -1
@@ -862,7 +865,24 @@ class PlayerViewModel @Inject constructor(
     /** Once per film; the cards ask too, for when they open before it was started. */
     fun loadMoreLike() {
         if (!isFilm || moreLikeJob != null) return
-        moreLikeJob = viewModelScope.launch { runCatching { taste.moreLike(route.id, route.title) }.onSuccess { moreLike.value = it } }
+        moreLikeJob = viewModelScope.launch {
+            runCatching {
+                val row = taste.moreLike(route.id, route.title)
+                moreLike.value = row
+                // Films looked up long ago have no date yet; only asked when the order depends on it.
+                val dates = MoreLikeThis.undated(row).take(MAX_DATES).mapNotNull { f -> library.movieInfo(f.streamId)?.releaseDate?.let { f.streamId to it } }.toMap()
+                if (dates.isNotEmpty()) moreLike.value = MoreLikeThis.dated(row, dates)
+                nextFilm = MoreLikeThis.next(moreLike.value)
+                _state.update { it.copy(nextPart = nextFilm?.let { f -> Taste.displayTitle(f.title, f.year) }) }
+            }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it else Log.w("MoreLikeThis", "film ${route.id}", it) }
+        }
+    }
+
+    /** Films: the next part of the series; null for the last one, or none. */
+    private var nextFilm: Taste.Film? = null
+
+    fun playNextPart(open: (PlayerRoute) -> Unit) {
+        nextFilm?.let { playFilm(it, open) }
     }
 
     /** A film's wide picture and story, from the provider; kept while the app runs. */
@@ -932,7 +952,13 @@ class PlayerViewModel @Inject constructor(
             if (_state.value.nearEnd != nearEnd) _state.update { it.copy(nearEnd = nearEnd) }
             if (nextEpisode == null) thumbsTick(now)
         }
-        if (route.kind == PlayerRoute.Kind.MOVIE) thumbsTick(now)
+        if (route.kind == PlayerRoute.Kind.MOVIE) {
+            thumbsTick(now)
+            // Later than an episode, whose credits start sooner: at 90% a film is still at its climax. After the thumbs.
+            val length = player.duration.coerceAtLeast(0)
+            val nearEnd = nextFilm != null && playbackStarted && thumbsShownAt == null && length > 0 && player.currentPosition >= length * ResumePolicy.FINISHED_FRACTION
+            if (_state.value.nearEnd != nearEnd) _state.update { it.copy(nearEnd = nearEnd) }
+        }
     }
 
     /** True while the break card shows, so the next-episode card waits. */

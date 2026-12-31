@@ -589,6 +589,8 @@ data class TasteFilmRow(
     val cast: String?,
     val director: String?,
     val durationSecs: Int?,
+    /** "2003-05-15"; null when unknown, and for series. */
+    val releaseDate: String?,
     /** Rows across categories and languages: how widely the provider carries it, a rough "known film". */
     val versions: Int,
 )
@@ -619,7 +621,7 @@ interface TasteDao {
     /** Films in the given countries whose details have arrived: what can be suggested or swiped. */
     @Query(
         "SELECT $FILM_KEY AS filmKey, m.streamId, m.name, m.posterUrl, m.year, COALESCE(i.rating, m.rating) AS rating, " +
-            "i.genre, i.cast, i.director, i.durationSecs, COUNT(*) AS versions " +
+            "i.genre, i.cast, i.director, i.durationSecs, i.releaseDate, COUNT(*) AS versions " +
             "FROM movie m JOIN category c ON c.type = 'MOVIE' AND c.id = m.categoryId " +
             "JOIN movie_info i ON i.streamId = m.streamId AND i.failed = 0 " +
             "WHERE c.country IN (:countries) AND (:hideAdult = 0 OR c.adult = 0) GROUP BY filmKey",
@@ -629,7 +631,7 @@ interface TasteDao {
     /** Details of the voted versions, whatever their country. */
     @Query(
         "SELECT $FILM_KEY AS filmKey, m.streamId, m.name, m.posterUrl, m.year, COALESCE(i.rating, m.rating) AS rating, " +
-            "i.genre, i.cast, i.director, i.durationSecs, 1 AS versions " +
+            "i.genre, i.cast, i.director, i.durationSecs, i.releaseDate, 1 AS versions " +
             "FROM movie m JOIN movie_info i ON i.streamId = m.streamId WHERE m.streamId IN (:streamIds) GROUP BY m.streamId",
     )
     suspend fun filmsById(streamIds: List<Int>): List<TasteFilmRow>
@@ -637,7 +639,7 @@ interface TasteDao {
     /** Series in the given countries, one row per title and year (language versions merged), as "Voor jou" weighs them. */
     @Query(
         "SELECT $SERIES_KEY AS filmKey, s.seriesId AS streamId, s.name, s.coverUrl AS posterUrl, s.year, s.rating, " +
-            "s.genre, NULL AS `cast`, NULL AS director, NULL AS durationSecs, COUNT(*) AS versions " +
+            "s.genre, NULL AS `cast`, NULL AS director, NULL AS durationSecs, NULL AS releaseDate, COUNT(*) AS versions " +
             "FROM series s JOIN category c ON c.type = 'SERIES' AND c.id = s.categoryId " +
             "WHERE c.country IN (:countries) AND (:hideAdult = 0 OR c.adult = 0) GROUP BY filmKey",
     )
@@ -645,7 +647,7 @@ interface TasteDao {
 
     @Query(
         "SELECT $SERIES_KEY AS filmKey, s.seriesId AS streamId, s.name, s.coverUrl AS posterUrl, s.year, s.rating, " +
-            "s.genre, NULL AS `cast`, NULL AS director, NULL AS durationSecs, 1 AS versions " +
+            "s.genre, NULL AS `cast`, NULL AS director, NULL AS durationSecs, NULL AS releaseDate, 1 AS versions " +
             "FROM series s WHERE s.seriesId IN (:seriesIds) GROUP BY s.seriesId",
     )
     suspend fun seriesById(seriesIds: List<Int>): List<TasteFilmRow>

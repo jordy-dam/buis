@@ -207,7 +207,9 @@ private class Catalog(private val cfg: Config) {
                 add(buildJsonObject {
                     put("num", i + 1)
                     // The first three are one series, for "Meer zoals deze".
-                    put("name", if (i < 3) listOf("Ruimtereis (1999)", "Ruimtereis 2 (2003)", "Ruimtereis 3 (2003)")[i] else "Film ${i + 1} (${1980 + i % 45})")
+                    put("name", if (i < 3) listOf("Ruimtereis (1999)", "Ruimtereis 2 (2003)", "Ruimtereis 3 (2003)")[i]
+                    // Out of release order, and one without a number, for the Star Wars order.
+                    else if (i in 5..8) listOf("Star Wars: Episode IV - A New Hope (1977)", "Star Wars: Episode III - Revenge of the Sith (2005)", "Star Wars: The Empire Strikes Back (1980)", "Rogue One: A Star Wars Story (2016)")[i - 5] else "Film ${i + 1} (${1980 + i % 45})")
                     put("stream_type", "movie")
                     put("stream_id", 10_000 + i)
                     put("stream_icon", "{base}/img/poster${i % 6}.png")
@@ -253,6 +255,8 @@ private class Catalog(private val cfg: Config) {
             // One in four has no wide picture.
             "backdrop_path" to buildJsonArray { if (i % 4 != 3) add(JsonPrimitive("{base}/img/backdrop${i % 6}.png")) },
             "plot" to JsonPrimitive("Het verhaal van film ${i + 1}."),
+            // Part 2 and 3 in one year, as The Matrix has.
+            "releasedate" to JsonPrimitive(if (i < 3) listOf("1999-03-31", "2003-05-15", "2003-11-05")[i] else "${1980 + i % 45}-06-01"),
             "genre" to JsonPrimitive(listOf("Sciencefiction, Avontuur", "Drama", "Komedie, Drama", "Sciencefiction", "Thriller")[if (i < 3) 0 else i % 5]),
             "director" to JsonPrimitive("Regisseur ${if (i < 3) 0 else i % 40}"),
             "cast" to JsonPrimitive("Acteur ${if (i < 3) 0 else i % 25}, Acteur ${100 + i % 60}"),

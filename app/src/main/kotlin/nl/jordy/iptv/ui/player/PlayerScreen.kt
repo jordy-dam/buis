@@ -167,7 +167,7 @@ private const val BAR_FADE_OUT_MS = 350
 /** How long the progress line waits after the last Left/Right before it seeks there. */
 private const val SCRUB_SETTLE_MS = 800L
 
-/** How long the "Volgende aflevering" hint shows. */
+/** How long the "Volgende aflevering" or "Volgend deel" hint shows. */
 private const val HINT_MS = 10_000L
 
 /** How long after a pop-up went an OK still counts as meant for it (and is dropped). */
@@ -603,7 +603,7 @@ fun PlayerScreen(onExit: () -> Unit, /** Another film takes this one's place. */
                     toLive = { if (state.catchup != null) vm.backToLive() else vm.goLive() },
                     seekTo = { to -> vm.seekBy(to - vm.player.currentPosition); position = to },
                     speed = vm::cycleSpeed,
-                    next = vm::playNextNow,
+                    next = { if (vm.isFilm) { closeControls(); vm.playNextPart(onPlayFilm) } else vm.playNextNow() },
                     audio = { i -> vm.selectAudio(i); choice = null; focusTarget = buttons.audio },
                     subtitle = { i -> vm.selectSubtitle(i); choice = null; focusTarget = buttons.subtitles },
                     // The list stays open on the version now playing, so "Voortaan deze versie" is right there.
@@ -645,7 +645,7 @@ fun PlayerScreen(onExit: () -> Unit, /** Another film takes this one's place. */
             FilmCarousel(films, buttons.firstCard, vm::filmDetails, onPick = { f -> closeControls(); overlayTick++; vm.playFilm(f, onPlayFilm) })
         }
 
-        // The credits probably run: say once, without taking the keys, that the next episode is a press away.
+        // The credits probably run: say once, without taking the keys, that the next episode or part is a press away.
         var hint by remember { mutableStateOf(false) }
         LaunchedEffect(state.nearEnd) {
             hint = state.nearEnd
@@ -657,7 +657,7 @@ fun PlayerScreen(onExit: () -> Unit, /** Another film takes this one's place. */
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "Omlaag", tint = TextPrimary, modifier = Modifier.size(24.dp))
-            Text("Volgende aflevering", style = MaterialTheme.typography.bodyLarge)
+            Text(state.nextPart?.let { "Volgend deel: $it" } ?: "Volgende aflevering", style = MaterialTheme.typography.bodyLarge)
         }
 
         // One card at a time, in the corner every card uses, above the bar when that shows. The key
@@ -932,7 +932,7 @@ private fun PlayerBar(
                 // The channel's logo opens the channel list, like NLZiet's.
                 if (live) ChannelButton(ChannelLogos.of(state.title, state.logoUrl), state.title, { onPanel(Panel.CHANNELS) }, Modifier.focusRequester(buttons.cards))
                 else if (vodCards != null) ControlButton(Icons.Filled.VideoLibrary, vodCards.label, { onPanel(vodCards) }, Modifier.focusRequester(buttons.cards))
-                if (state.nextCode != null) SecondaryButton("Volgende aflevering", actions.next, Modifier.focusRequester(buttons.next))
+                if (state.nextCode != null || state.nextPart != null) SecondaryButton(if (state.nextPart != null) "Volgend deel" else "Volgende aflevering", actions.next, Modifier.focusRequester(buttons.next))
             }
             // Only the long OK can't be seen, so live says it.
             else if (live) Hints(Hint(text = "Lang OK  Zenders"))
