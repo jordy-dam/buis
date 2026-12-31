@@ -400,6 +400,15 @@ class TasteRepository @Inject constructor(
             }
         }
 
+    /** "Meer zoals deze" for the film playing, itself first; only that one when its details are unknown. */
+    suspend fun moreLike(streamId: Int, title: String): List<MoreLikeThis.Match> = withContext(Dispatchers.Default) {
+        val p = profiles.currentPrefs()
+        val film = dao.filmsById(listOf(streamId)).firstOrNull()?.let(Taste::film)
+            ?: Taste.Film(keyOf(ContentType.MOVIE, streamId).orEmpty(), streamId, title, null, null, null, emptyList(), emptyList(), emptyList())
+        val disliked = dao.all(profiles.currentId()).filter { it.vote == Taste.DISLIKE }.mapTo(HashSet()) { it.filmKey }
+        listOf(MoreLikeThis.Match(film, part = false)) + MoreLikeThis.pick(film, candidates(ContentType.MOVIE, p.preferredCountries.toList(), p.hideAdult), disliked)
+    }
+
     /** Ten films or series to swipe for the watching profile. */
     suspend fun probes(type: ContentType = ContentType.MOVIE, count: Int = 10): List<Taste.Film> = withContext(Dispatchers.Default) {
         val p = profiles.currentPrefs()

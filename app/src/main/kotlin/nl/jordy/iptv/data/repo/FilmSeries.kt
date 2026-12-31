@@ -33,6 +33,47 @@ object FilmSeries {
         return (sure + maybe).distinct().sorted()
     }
 
+    /**
+     * The indexes in [all] of the other parts of [film]'s series, in order of release. Stricter than
+     * [order]: that sorts a handful of search results, this goes through the whole catalog, where two
+     * words in common say little ("New York Minute", "New York Stories"). So a numbered part, or
+     * someone in common.
+     */
+    fun partsOf(film: Film, all: List<Film>): List<Int> {
+        val mine = words(film.title)
+        val lead = mine.firstOrNull() ?: return emptyList()
+        // Taking a title apart is slow and there are thousands: only those that could match at all.
+        val rawLead = Taste.displayTitle(film.title).lowercase().split(Regex("[^\\p{L}\\p{N}]+")).firstOrNull { words(it) == listOf(lead) } ?: lead
+        val possible = all.indices.filter { all[it].title.contains(lead, ignoreCase = true) || all[it].title.contains(rawLead, ignoreCase = true) }
+            .associateWith { words(all[it].title) }
+        // From part to part: "Matrix Reloaded" and "Matrix Resurrections" only meet in "The Matrix".
+        val found = LinkedHashSet<Int>()
+        val queue = ArrayDeque(listOf(film to mine))
+        while (queue.isNotEmpty()) {
+            val (from, fromWords) = queue.removeFirst()
+            possible.forEach { (i, w) -> if (i !in found && samePart(from, fromWords, all[i], w) && found.add(i)) queue.add(all[i] to w) }
+            // That many isn't a series but a common word whose films happen to share actors: only real numbers count then.
+            if (found.size > MAX_SERIES) {
+                found.clear()
+                possible.keys.filterTo(found) { isNumbered(film, all[it]) }
+                break
+            }
+        }
+        return found.sortedWith(compareBy({ all[it].released ?: "9999" }, { Taste.part(all[it].title, null)?.second ?: 1 }))
+    }
+
+    private fun samePart(a: Film, aw: List<String>, b: Film, bw: List<String>): Boolean {
+        if (!related(a, aw, b, bw, loose = false)) return false
+        return a.people.orEmpty().any { it in b.people.orEmpty() } || isNumbered(a, b)
+    }
+
+    /** "Scream" and "Scream 2": one title, another number. */
+    private fun isNumbered(a: Film, b: Film): Boolean {
+        val pa = Taste.part(a.title, null) ?: return false
+        val pb = Taste.part(b.title, null) ?: return false
+        return pa.first == pb.first && pa.second != pb.second
+    }
+
     private fun isFull(date: String?) = date != null && date.length >= 10
 
     private fun sorted(group: List<Int>, films: List<Film>): List<Int> {
@@ -83,6 +124,7 @@ object FilmSeries {
             .split(Regex("[^\\p{L}\\p{N}]+")).filter { it.isNotEmpty() && it !in FILLER && !it.first().isDigit() }
 
     private const val MIN_BASE = 4
+    private const val MAX_SERIES = 30
     private val FILLER = setOf("the", "a", "an", "de", "het", "een", "of", "and", "en", "van", "in", "on", "op", "to", "te", "for", "voor", "with", "met", "how", "hoe", "is", "i", "my", "mijn", "you", "je")
 }
 

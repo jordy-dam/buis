@@ -1,5 +1,6 @@
 package nl.jordy.iptv.ui.player
 
+import nl.jordy.iptv.ui.PlayerRoute
 import nl.jordy.iptv.ui.components.ChannelLogos
 import nl.jordy.iptv.ui.components.CornerTurn
 import androidx.compose.runtime.SideEffect
@@ -180,13 +181,14 @@ private enum class Choice { AUDIO, SUBTITLES, VERSIONS }
  * the title with info, sound and subtitles, at the bottom the progress line and the playing controls.
  * Two modes, never mixed: without the buttons Up/Down zap (live), Left/Right open the controls on the
  * progress line with the first step taken (a film) or on −10/+10 (live), and OK opens them on
- * play/pause, pausing a film at once; a long OK opens the channels as cards ([ChannelCarousel]), or a series' episodes ([EpisodeCarousel]). From then on every arrow
+ * play/pause, pausing a film at once; a long OK opens the channels as cards ([ChannelCarousel]), a series' episodes ([EpisodeCarousel])
+ * or films like this one ([FilmCarousel]). From then on every arrow
  * moves within the controls: Up from the buttons to the line, Up again to the top. Sound and subtitles
  * open their choices in place, under their button. Only Back leaves, the innermost layer first.
  */
 @OptIn(UnstableApi::class)
 @Composable
-fun PlayerScreen(onExit: () -> Unit, vm: PlayerViewModel = hiltViewModel()) {
+fun PlayerScreen(onExit: () -> Unit, /** Another film takes this one's place. */ onPlayFilm: (PlayerRoute) -> Unit = {}, vm: PlayerViewModel = hiltViewModel()) {
     val state by vm.state.collectAsStateWithLifecycle()
     val focus = remember { FocusRequester() }
     // Bumping this shows the bar; it hides itself a few seconds after the last key.
@@ -201,7 +203,7 @@ fun PlayerScreen(onExit: () -> Unit, vm: PlayerViewModel = hiltViewModel()) {
     var panel by remember { mutableStateOf<Panel?>(null) }
     var focusTarget by remember { mutableStateOf<FocusRequester?>(null) }
     val buttons = remember { ControlFocus() }
-    // Where OK can also be held (live, episodes) it acts on release: held, it opened the cards instead. Only a press seen going down counts.
+    // Where OK can also be held (not in a programme from its start) it acts on release: held, it opened the cards instead. Only a press seen going down counts.
     var okDown by remember { mutableStateOf(false) }
     var okHeld by remember { mutableStateOf(false) }
     // A position picked on the progress line, not yet sought to: the bar shows it instead.
@@ -375,6 +377,11 @@ fun PlayerScreen(onExit: () -> Unit, vm: PlayerViewModel = hiltViewModel()) {
     LaunchedEffect(state.finished) { if (state.finished) onExit() }
 
     val live = vm.isLive && state.catchup == null
+    val vodCards = when {
+        vm.isFilm -> Panel.FILMS
+        state.series != null -> Panel.EPISODES
+        else -> null
+    }
     Box(
         Modifier
             .fillMaxSize()
@@ -434,8 +441,8 @@ fun PlayerScreen(onExit: () -> Unit, vm: PlayerViewModel = hiltViewModel()) {
                     }
                 }
                 val ok = code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER
-                // Live: OK on release opens the controls; held, the channels. An episode: pause, or held the episodes.
-                if (ok && (live || state.series != null)) {
+                // Live: OK on release opens the controls; held, the channels. Films and episodes: pause, or held the cards.
+                if (ok && (live || vodCards != null)) {
                     vm.userActive()
                     if (e.type == KeyEventType.KeyDown) {
                         if (e.nativeKeyEvent.repeatCount == 0) {
@@ -445,7 +452,7 @@ fun PlayerScreen(onExit: () -> Unit, vm: PlayerViewModel = hiltViewModel()) {
                             okHeld = true
                             // Without a list to zap through there is nothing to choose from.
                             if (live && vm.zapChannels.isEmpty()) openControls(buttons.play)
-                            else { panel = if (live) Panel.CHANNELS else Panel.EPISODES; openControls(buttons.firstCard) }
+                            else { panel = if (live) Panel.CHANNELS else vodCards; openControls(buttons.firstCard) }
                         }
                     } else if (e.type == KeyEventType.KeyUp) {
                         if (okDown && !okHeld) {
@@ -563,6 +570,7 @@ fun PlayerScreen(onExit: () -> Unit, vm: PlayerViewModel = hiltViewModel()) {
             PlayerBar(
                 state = state,
                 live = live,
+                vodCards = vodCards,
                 onBottomHeight = { barHeight = it },
                 catchup = state.catchup,
                 position = position,
@@ -631,6 +639,12 @@ fun PlayerScreen(onExit: () -> Unit, vm: PlayerViewModel = hiltViewModel()) {
             )
         }
 
+        AnimatedVisibility(visible = panel == Panel.FILMS, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.fillMaxSize()) {
+            val films by vm.moreLike.collectAsStateWithLifecycle()
+            LaunchedEffect(Unit) { vm.loadMoreLike() }
+            FilmCarousel(films, buttons.firstCard, vm::filmDetails, onPick = { f -> closeControls(); overlayTick++; vm.playFilm(f, onPlayFilm) })
+        }
+
         // The credits probably run: say once, without taking the keys, that the next episode is a press away.
         var hint by remember { mutableStateOf(false) }
         LaunchedEffect(state.nearEnd) {
@@ -676,10 +690,12 @@ internal fun Card.goesFirst(nextCounts: Boolean) = when (this) {
     Card.BREAK -> false
 }
 
-private enum class Panel { INFO, CHANNELS, EPISODES }
+private enum class Panel { INFO, CHANNELS, EPISODES, FILMS }
+
+private val Panel.label get() = if (this == Panel.FILMS) "Meer zoals deze" else "Afleveringen"
 
 /** The cards that take the whole screen, without the bar. */
-private val Panel?.isCards get() = this == Panel.CHANNELS || this == Panel.EPISODES
+private val Panel?.isCards get() = this != null && this != Panel.INFO
 
 /** Focus can move inside this group but not out of it: a row of choices has edges, not exits. */
 private fun Modifier.stayIn() = focusProperties { onExit = { cancelFocusChange() } }.focusGroup()
@@ -711,7 +727,7 @@ private class ControlFocus {
     /** The selected entry of the open track list. */
     val firstChoice = FocusRequester()
     val info = FocusRequester()
-    /** The button that opens the cards: the channel's logo, or a series' episodes. */
+    /** The button that opens the cards: the channel's logo, a series' episodes or "Meer zoals deze". */
     val cards = FocusRequester()
     /** The cards, as a whole. */
     val firstCard = FocusRequester()
@@ -750,6 +766,8 @@ private class BarActions(
 private fun PlayerBar(
     state: PlayerUiState,
     live: Boolean,
+    /** The cards a film or episode opens; null in live. */
+    vodCards: Panel?,
     onBottomHeight: (Int) -> Unit,
     catchup: EpgEntry?,
     position: Long,
@@ -913,12 +931,12 @@ private fun PlayerBar(
                 Spacer(Modifier.weight(1f))
                 // The channel's logo opens the channel list, like NLZiet's.
                 if (live) ChannelButton(ChannelLogos.of(state.title, state.logoUrl), state.title, { onPanel(Panel.CHANNELS) }, Modifier.focusRequester(buttons.cards))
-                else if (state.series != null) ControlButton(Icons.Filled.VideoLibrary, "Afleveringen", { onPanel(Panel.EPISODES) }, Modifier.focusRequester(buttons.cards))
+                else if (vodCards != null) ControlButton(Icons.Filled.VideoLibrary, vodCards.label, { onPanel(vodCards) }, Modifier.focusRequester(buttons.cards))
                 if (state.nextCode != null) SecondaryButton("Volgende aflevering", actions.next, Modifier.focusRequester(buttons.next))
             }
             // Only the long OK can't be seen, so live says it.
             else if (live) Hints(Hint(text = "Lang OK  Zenders"))
-            else if (state.series != null) Hints(Hint(text = "Lang OK  Afleveringen"))
+            else if (vodCards != null) Hints(Hint(text = "Lang OK  ${vodCards.label}"))
         }
     }
 }

@@ -168,7 +168,7 @@ private class Catalog(private val cfg: Config) {
     private val seriesCatNames = listOf("Netflix", "HBO", "Disney+", "Nederlandse series", "Kids", "Anime")
 
     fun liveCategories() = merge(fixture("live_categories.json"), generatedCategories(100, liveCatNames))
-    fun vodCategories() = merge(fixture("vod_categories.json"), generatedCategories(200, vodCatNames))
+    fun vodCategories() = merge(fixture("vod_categories.json"), generatedCategories(200, vodCatNames.map { "NL | $it" }))
     fun seriesCategories() = merge(fixture("series_categories.json"), generatedCategories(300, seriesCatNames))
 
     fun liveStreams(categoryId: String?) = filtered(
@@ -206,7 +206,8 @@ private class Catalog(private val cfg: Config) {
             repeat(cfg.vod) { i ->
                 add(buildJsonObject {
                     put("num", i + 1)
-                    put("name", "Film ${i + 1} (${1980 + i % 45})")
+                    // The first three are one series, for "Meer zoals deze".
+                    put("name", if (i < 3) listOf("Ruimtereis (1999)", "Ruimtereis 2 (2003)", "Ruimtereis 3 (2003)")[i] else "Film ${i + 1} (${1980 + i % 45})")
                     put("stream_type", "movie")
                     put("stream_id", 10_000 + i)
                     put("stream_icon", "{base}/img/poster${i % 6}.png")
@@ -245,7 +246,18 @@ private class Catalog(private val cfg: Config) {
         val root = json.parseToJsonElement(fixture("vod_info.json")).jsonObject
         val movie = root["movie_data"]!!.jsonObject.toMutableMap()
         movie["stream_id"] = JsonPrimitive(vodId)
-        return JsonObject(root + ("movie_data" to JsonObject(movie))).toString()
+        // The generated films differ in what they are, so some have more in common than others.
+        val i = vodId - 10_000
+        val info = if (i < 0) root["info"]!! else JsonObject(root["info"]!!.jsonObject + mapOf(
+            "movie_image" to JsonPrimitive("{base}/img/poster${i % 6}.png"),
+            // One in four has no wide picture.
+            "backdrop_path" to buildJsonArray { if (i % 4 != 3) add(JsonPrimitive("{base}/img/backdrop${i % 6}.png")) },
+            "plot" to JsonPrimitive("Het verhaal van film ${i + 1}."),
+            "genre" to JsonPrimitive(listOf("Sciencefiction, Avontuur", "Drama", "Komedie, Drama", "Sciencefiction", "Thriller")[if (i < 3) 0 else i % 5]),
+            "director" to JsonPrimitive("Regisseur ${if (i < 3) 0 else i % 40}"),
+            "cast" to JsonPrimitive("Acteur ${if (i < 3) 0 else i % 25}, Acteur ${100 + i % 60}"),
+        ))
+        return JsonObject(root + ("movie_data" to JsonObject(movie)) + ("info" to info)).toString()
     }
 
     fun seriesInfo(seriesId: Int): String = when {

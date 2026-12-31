@@ -78,6 +78,9 @@ import nl.jordy.iptv.data.repo.StallDetector
 import nl.jordy.iptv.data.repo.WatchCounter
 import nl.jordy.iptv.data.repo.WatchItem
 import nl.jordy.iptv.data.repo.WatchLog
+import nl.jordy.iptv.data.repo.MoreLikeThis
+import nl.jordy.iptv.data.repo.Taste
+import nl.jordy.iptv.data.repo.MovieVersions
 import nl.jordy.iptv.data.repo.TasteRepository
 import nl.jordy.iptv.data.xtream.ContentType
 import nl.jordy.iptv.data.xtream.EpgEntry
@@ -174,6 +177,9 @@ data class TrackOption(val label: String, val group: Int, val track: Int, val on
 
 /** Long enough for the guide (it waits 400 ms itself), short enough that the dashboard feels live. */
 private const val NOW_ON_TV_DELAY_MS = 1_500L
+
+/** After a film starts, before "Meer zoals deze" is worked out: it goes through the whole catalog. */
+private const val MORE_LIKE_DELAY_MS = 5_000L
 
 /** [TrackOption.group] of an OpenSubtitles file not fetched yet. */
 private const val ONLINE = -1
@@ -363,6 +369,8 @@ class PlayerViewModel @Inject constructor(
                 playVod(StreamUrls.movie(base, c, route.id, route.containerExtension), ContentType.MOVIE)
                 _state.update { it.copy(vodInfo = movieInfo(route.id)) }
                 filmVoted = runCatching { taste.hasVoted(route.id) }.getOrDefault(true)
+                // Ready before someone asks, but not while the film is still starting.
+                viewModelScope.launch { delay(MORE_LIKE_DELAY_MS); loadMoreLike() }
                 db.catalog().movie(route.id)?.let { searchOnline(SubtitleQuery.Film(it.name, it.year, it.tmdbId)) }
                     ?: Log.i("OpenSubtitles", "film ${route.id} not in the catalog")
             }
@@ -843,6 +851,39 @@ class PlayerViewModel @Inject constructor(
     fun playEpisode(index: Int) {
         val e = episodes.getOrNull(index) ?: return
         if (e.episodeId == vodId) player.play() else startEpisode(e)
+    }
+
+    val isFilm = route.kind == PlayerRoute.Kind.MOVIE
+
+    /** Films: "Meer zoals deze" for the player's film cards, the film playing first; the rest follows once it's worked out. */
+    val moreLike = MutableStateFlow(listOf(MoreLikeThis.Match(Taste.Film("", route.id, route.title, null, null, null, emptyList(), emptyList(), emptyList()), part = false)))
+    private var moreLikeJob: Job? = null
+
+    /** Once per film; the cards ask too, for when they open before it was started. */
+    fun loadMoreLike() {
+        if (!isFilm || moreLikeJob != null) return
+        moreLikeJob = viewModelScope.launch { runCatching { taste.moreLike(route.id, route.title) }.onSuccess { moreLike.value = it } }
+    }
+
+    /** A film's wide picture and story, from the provider; kept while the app runs. */
+    suspend fun filmDetails(streamId: Int) = library.movieInfo(streamId)
+
+    /**
+     * Another film from the cards: [open] gets where it plays, in the version watched last, as on its own page.
+     * This film's place is saved and its stream let go first: a subscription may allow only one at a time.
+     */
+    fun playFilm(film: Taste.Film, open: (PlayerRoute) -> Unit) {
+        if (film.streamId == route.id) return player.play()
+        viewModelScope.launch {
+            val m = db.catalog().movie(film.streamId) ?: return@launch
+            val versions = db.catalog().movieVersions(m.name, m.year, m.tmdbId ?: db.movieInfo().get(m.streamId)?.tmdbId).map { it.movie }.ifEmpty { listOf(m) }
+            val watched = library.positions(ContentType.MOVIE).first().associate { it.itemId to it.updatedAt }
+            val id = MovieVersions.pickDefault(versions.map { it.streamId }, watched, m.streamId)
+            val version = versions.first { it.streamId == id }
+            saveNow()
+            player.stop()
+            open(PlayerRoute(PlayerRoute.Kind.MOVIE, id, version.name, version.containerExtension))
+        }
     }
 
     fun playNextNow() {

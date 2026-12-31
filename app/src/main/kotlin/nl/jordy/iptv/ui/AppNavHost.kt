@@ -116,7 +116,7 @@ fun AppNavHost(start: Any) {
         }
         composable<MovieDetailRoute> { MovieDetailScreen(onPlay = { nav.navigate(it) }) }
         composable<SeriesDetailRoute> { SeriesDetailScreen(onPlay = { nav.navigate(it) }) }
-        composable<PlayerRoute> { PlayerScreen(onExit = { nav.popBackStack() }) }
+        composable<PlayerRoute> { PlayerScreen(onExit = { nav.popBackStack() }, onPlayFilm = { route -> nav.popBackStack(); nav.navigate(route) }) }
         composable<HistoryRoute> { HistoryScreen(onPlay = { nav.navigate(it) }) }
         composable<ChannelHealthRoute> { ChannelHealthScreen() }
         composable<TvGuideRoute> { TvGuideScreen(onPlay = { nav.navigate(it) }) }
