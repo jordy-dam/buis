@@ -14,11 +14,14 @@ import nl.jordy.iptv.data.repo.LibraryRepository
 import nl.jordy.iptv.data.repo.Taste
 import nl.jordy.iptv.data.xtream.Artwork
 import nl.jordy.iptv.data.xtream.ContentType
+import nl.jordy.iptv.ui.components.posterFacts
+import nl.jordy.iptv.ui.components.seasonsLabel
+import nl.jordy.iptv.ui.detail.facts
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/** One picture of the screensaver. [why] is the small line under the title: where the profile knows it from. */
-data class Still(val title: String, val url: String, val why: String)
+/** One picture of the screensaver, with what is known about it: "2010 · ★ 8,4 · Actie · 2 u 28 min" and "Regie … · Met …". */
+data class Still(val title: String, val url: String, val facts: String = "", val people: String = "")
 
 private val Context.stills by preferencesDataStore("stills")
 
@@ -44,9 +47,23 @@ class DreamStills @Inject constructor(
     internal fun load(lookup: suspend (Int) -> String?): Flow<List<Still>> = flow {
         val picks = picks()
         val known = context.stills.data.first().asMap().entries.associate { (k, v) -> k.name to v as String }.toMutableMap()
-        fun stills() = picks.mapNotNull { p ->
-            val url = p.url ?: p.film?.let { known["$it"] }
-            url?.takeIf { it.isNotBlank() }?.let { Still(p.title, Artwork.still(it), p.why) }
+        // Read again each time: looking a film up also brings its cast and running time.
+        suspend fun stills(): List<Still> {
+            val details = db.movieInfo().getAll(picks.mapNotNull { it.film }).associateBy { it.streamId }
+            return picks.mapNotNull { p ->
+                val url = p.url ?: p.film?.let { known["$it"] }
+                if (url.isNullOrBlank()) return@mapNotNull null
+                val info = p.film?.let { details[it] }
+                Still(
+                    p.title, Artwork.still(url),
+                    facts = (listOf(posterFacts(p.year, p.rating ?: info?.rating, p.genre ?: info?.genre)) + facts(null, null, null, info?.durationSecs) + listOfNotNull(p.seasons))
+                        .filter { it.isNotEmpty() }.joinToString(" · "),
+                    people = listOfNotNull(
+                        Taste.names(info?.director).firstOrNull()?.let { "Regie $it" },
+                        Taste.names(info?.cast).take(3).ifEmpty { null }?.let { "Met " + it.joinToString(", ") },
+                    ).joinToString(" · "),
+                )
+            }
         }
         emit(stills())
         for (film in picks.mapNotNull { it.film }.filter { "$it" !in known }.take(MAX_LOOKUPS)) {
@@ -58,30 +75,35 @@ class DreamStills @Inject constructor(
     }
 
     /** [film]: the stream id to look the picture up with, when [url] isn't on the device. */
-    private class Pick(val title: String, val why: String, val url: String? = null, val film: Int? = null)
+    private class Pick(
+        val title: String, val year: Int?, val rating: Double?, val genre: String? = null, val seasons: String? = null,
+        val url: String? = null, val film: Int? = null,
+    )
 
     private suspend fun picks(): List<Pick> {
         val profile = profiles.currentId()
-        suspend fun film(id: Int, why: String) = db.catalog().movie(id)?.let { Pick(Taste.displayTitle(it.name, it.year), why, film = id) }
-        suspend fun series(id: Int, why: String) = db.catalog().series(id)?.let { Pick(Taste.displayTitle(it.name, it.year), why, url = it.backdropUrl) }
+        suspend fun film(id: Int) = db.catalog().movie(id)?.let { Pick(Taste.displayTitle(it.name, it.year), it.year, it.rating, film = id) }
+        suspend fun series(id: Int) = db.catalog().series(id)?.let {
+            Pick(Taste.displayTitle(it.name, it.year), it.year, it.rating, it.genre, seasonsLabel(db.episodes().seasons(id)), url = it.backdropUrl)
+        }
 
         val watching = db.playback().recent(profile, 20).first().mapNotNull { p ->
             when (p.type) {
-                ContentType.MOVIE -> film(p.itemId, "Verder kijken")
-                ContentType.SERIES -> db.episodes().episode(p.itemId)?.let { series(it.seriesId, "Verder kijken") }
+                ContentType.MOVIE -> film(p.itemId)
+                ContentType.SERIES -> db.episodes().episode(p.itemId)?.let { series(it.seriesId) }
                 ContentType.LIVE -> null
             }
         }
         val favourites = db.favorites().all(profile).first().mapNotNull { f ->
             when (f.type) {
-                ContentType.MOVIE -> film(f.itemId, "Favoriet")
-                ContentType.SERIES -> series(f.itemId, "Favoriet")
+                ContentType.MOVIE -> film(f.itemId)
+                ContentType.SERIES -> series(f.itemId)
                 ContentType.LIVE -> null
             }
         }
-        val seen = db.playback().watched(profile).first().map { it.at to suspend { film(it.streamId, "Gezien") } } +
+        val seen = db.playback().watched(profile).first().map { it.at to suspend { film(it.streamId) } } +
             db.playback().watchedEpisodeRows(profile).first().groupBy { it.seriesId }
-                .map { (id, rows) -> rows.maxOf { it.at } to suspend { series(id, "Gezien") } }
+                .map { (id, rows) -> rows.maxOf { it.at } to suspend { series(id) } }
         val watched = seen.sortedByDescending { it.first }.take(MAX_WATCHED).mapNotNull { it.second() }
         // Shuffled within each group, so it doesn't open with the same picture every evening.
         return (watching.shuffled() + favourites.shuffled() + watched.shuffled()).distinctBy { it.title.lowercase() }

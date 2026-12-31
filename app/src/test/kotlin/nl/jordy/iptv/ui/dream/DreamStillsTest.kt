@@ -10,6 +10,7 @@ import nl.jordy.iptv.data.auth.CredentialStore
 import nl.jordy.iptv.data.db.AppDatabase
 import nl.jordy.iptv.data.db.FavoriteEntity
 import nl.jordy.iptv.data.db.MovieEntity
+import nl.jordy.iptv.data.db.MovieInfoEntity
 import nl.jordy.iptv.data.db.PlaybackPositionEntity
 import nl.jordy.iptv.data.db.SeriesEntity
 import nl.jordy.iptv.data.profile.ProfileRepository
@@ -51,7 +52,7 @@ class DreamStillsTest {
         ids.forEach { db.favorites().upsert(FavoriteEntity(profiles.currentId(), ContentType.MOVIE, it, "Film $it", null, 0)) }
     }
 
-    private suspend fun load(answer: (Int) -> String?) = dream.load { asked += it; answer(it) }
+    private suspend fun load(answer: suspend (Int) -> String?) = dream.load { asked += it; answer(it) }
 
     @Test
     fun `a film is asked once, also when it has no picture`() = runTest {
@@ -87,8 +88,19 @@ class DreamStillsTest {
         db.favorites().upsert(FavoriteEntity(profile, ContentType.SERIES, 9, "Serie", null, 0))
         db.playback().upsert(PlaybackPositionEntity(profile, ContentType.MOVIE, 402, 600_000, 6_000_000, 1))
         val stills = load { "http://host/$it.jpg" }.last()
-        assertEquals("Film 402" to "Verder kijken", stills.first().let { it.title to it.why })
+        assertEquals("Film 402", stills.first().title)
         assertEquals(setOf("Film 401", "Film 402", "Serie"), stills.map { it.title }.toSet())
         assertEquals(3, stills.size)
+    }
+
+    @Test
+    fun `the words under a film come from what its lookup brought`() = runTest {
+        favouriteFilms(501..501)
+        val still = load { id ->
+            db.movieInfo().upsert(MovieInfoEntity(id, "Actie, Drama", "Een, Twee, Drie, Vier", "Regisseur, Ander", null, 8.4, 0, durationSecs = 8_880))
+            "http://host/$id.jpg"
+        }.last().single()
+        assertTrue(still.facts, still.facts.contains("8,4") && still.facts.contains("2 u 28 min"))
+        assertEquals("Regie Regisseur · Met Een, Twee, Drie", still.people)
     }
 }

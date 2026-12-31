@@ -25,16 +25,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.Shadow
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.KeyEventType
@@ -42,11 +37,9 @@ import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.text.TextLayoutResult
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -56,7 +49,6 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
-import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import coil3.SingletonImageLoader
 import coil3.request.ImageRequest
@@ -64,12 +56,10 @@ import coil3.request.SuccessResult
 import coil3.toBitmap
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
-import nl.jordy.iptv.ui.theme.Brand
+import nl.jordy.iptv.R
 import nl.jordy.iptv.ui.theme.BrandText
-import nl.jordy.iptv.ui.theme.TextPrimary
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
-import java.util.Locale
 
 private const val SHOW_MS = 14_000L
 private const val FADE_MS = 2_000
@@ -107,8 +97,8 @@ internal fun DreamOverlay(stills: Flow<List<Still>>, onNothing: () -> Unit, onDo
 }
 
 /**
- * Wide pictures of what the profile watches, filling the screen and moving in slowly, with the title in the
- * logo's chrome and the time. [onNothing]: there is no picture to show at all.
+ * Wide pictures of what the profile watches, filling the screen and moving in slowly, with the title, what
+ * is known about it and the time. [onNothing]: there is no picture to show at all.
  */
 @Composable
 internal fun DreamScreen(stills: Flow<List<Still>>, onNothing: () -> Unit = {}) {
@@ -161,63 +151,37 @@ private fun SlideView(s: Slide) {
                 translationX = size.width * 0.012f * (if (even) p else -p)
             },
         )
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.45f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.88f))))
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.35f to Color.Transparent, 0.72f to Color.Black.copy(alpha = 0.55f), 1f to Color.Black.copy(alpha = 0.92f))))
         Column(
-            Modifier.align(if (even) Alignment.BottomStart else Alignment.BottomEnd).padding(horizontal = 48.dp, vertical = 36.dp),
+            Modifier.align(if (even) Alignment.BottomStart else Alignment.BottomEnd).padding(horizontal = 48.dp, vertical = 36.dp).widthIn(max = 700.dp),
             horizontalAlignment = if (even) Alignment.Start else Alignment.End,
-        ) {
-            ChromeTitle(s.still.title, if (even) TextAlign.Start else TextAlign.End)
-            Text(
-                s.still.why.uppercase(DUTCH), color = BrandText, fontSize = 15.sp, letterSpacing = 0.08.em,
-                fontWeight = FontWeight.Bold, fontStyle = FontStyle.Italic,
-            )
-        }
+        ) { Words(s.still, if (even) TextAlign.Start else TextAlign.End) }
     }
 }
 
-private val DUTCH = Locale.forLanguageTag("nl")
-/** The logo's letters: light, a dark band just below the middle, light again. */
-private val CHROME = arrayOf(0.20f to Color.White, 0.52f to Color(0xFFC9D6E8), 0.60f to Color(0xFF8FA3BF), 0.68f to Color(0xFFDCE6F3), 0.85f to Color.White)
-private val STEEL = Color(0xFFC9D6E8)
+/** The screensaver's own letter: round and tight, readable from the couch. */
+private val OUTFIT = FontFamily(Font(R.font.outfit_regular, FontWeight.Normal), Font(R.font.outfit_bold, FontWeight.Bold))
 
-/** A title as in the BUIS logo: slanted chrome capitals with a blue glow, and the little antenna on the first I. */
+/** The title large, then the facts in the profile's own colour, then who made it. */
 @Composable
-internal fun ChromeTitle(title: String, align: TextAlign) {
-    val text = title.uppercase(DUTCH)
+private fun Words(s: Still, align: TextAlign) {
     val size = when {
-        text.length <= 14 -> 52.sp
-        text.length <= 28 -> 42.sp
+        s.title.length <= 16 -> 68.sp
+        s.title.length <= 30 -> 52.sp
+        s.title.length <= 50 -> 40.sp
         else -> 32.sp
     }
-    val line = size * 1.15f
-    val linePx = with(LocalDensity.current) { line.toPx() }
-    val sizePx = with(LocalDensity.current) { size.toPx() }
-    var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
     Text(
-        text,
-        maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = align,
-        onTextLayout = { layout = it },
-        style = TextStyle(
-            brush = Brush.verticalGradient(*CHROME, startY = 0f, endY = linePx, tileMode = TileMode.Repeated),
-            shadow = Shadow(Brand, Offset.Zero, blurRadius = sizePx * 0.35f),
-            fontSize = size, lineHeight = line, fontWeight = FontWeight.Black, fontStyle = FontStyle.Italic,
-        ),
-        modifier = Modifier.widthIn(max = 640.dp).padding(top = 20.dp).drawWithContent {
-            drawContent()
-            val l = layout ?: return@drawWithContent
-            // Only on the first line: on the second it would stand in the letters above.
-            val at = text.indexOf('I').takeIf { it >= 0 && l.getLineForOffset(it) == 0 } ?: return@drawWithContent
-            val box = l.getBoundingBox(at)
-            val cap = sizePx * 0.71f
-            // Slanted letters lean right: the top of the I is right of the middle of its box.
-            val foot = Offset(box.center.x + cap * 0.10f, l.getLineBaseline(0) - cap - sizePx * 0.02f)
-            val thick = sizePx * 0.035f
-            drawArc(STEEL, 180f, 180f, true, foot - Offset(sizePx * 0.10f, sizePx * 0.07f), androidx.compose.ui.geometry.Size(sizePx * 0.20f, sizePx * 0.14f))
-            for (tip in listOf(Offset(-sizePx * 0.15f, -sizePx * 0.27f), Offset(sizePx * 0.21f, -sizePx * 0.29f))) {
-                drawLine(STEEL, foot, foot + tip, thick, StrokeCap.Round)
-                drawCircle(Color.White, thick * 1.2f, foot + tip)
-            }
-        },
+        s.title, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = align,
+        fontFamily = OUTFIT, fontWeight = FontWeight.Bold, fontSize = size, lineHeight = size * 1.05f, letterSpacing = (-0.015).em,
+    )
+    if (s.facts.isNotEmpty()) Text(
+        s.facts.replace(" · ", "  ·  "), color = BrandText, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = align,
+        fontFamily = OUTFIT, fontWeight = FontWeight.Bold, fontSize = 20.sp, modifier = Modifier.padding(top = 8.dp),
+    )
+    if (s.people.isNotEmpty()) Text(
+        s.people.replace(" · ", "  ·  "), color = Color.White.copy(alpha = 0.75f), maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = align,
+        fontFamily = OUTFIT, fontSize = 16.sp, modifier = Modifier.padding(top = 4.dp),
     )
 }
 
@@ -237,7 +201,7 @@ private fun Clock(modifier: Modifier) {
         animationSpec = infiniteRepeatable(tween(60_000, easing = LinearEasing), RepeatMode.Reverse), label = "drift",
     )
     Text(
-        clock.format(now), style = MaterialTheme.typography.displaySmall, color = TextPrimary.copy(alpha = 0.85f),
+        clock.format(now), color = Color.White.copy(alpha = 0.85f), fontFamily = OUTFIT, fontSize = 30.sp,
         modifier = modifier.padding(horizontal = 48.dp, vertical = 36.dp).graphicsLayer { translationX = drift * density; translationY = drift * density / 2 },
     )
 }

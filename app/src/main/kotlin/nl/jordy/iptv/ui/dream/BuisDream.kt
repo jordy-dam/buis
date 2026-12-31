@@ -1,6 +1,9 @@
 package nl.jordy.iptv.ui.dream
 
 import android.service.dreams.DreamService
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.ComposeView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
@@ -12,7 +15,9 @@ import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import dagger.hilt.android.AndroidEntryPoint
 import nl.jordy.iptv.data.epg.EpgGuide
+import nl.jordy.iptv.data.profile.ProfileRepository
 import nl.jordy.iptv.ui.theme.IptvTheme
+import nl.jordy.iptv.ui.theme.Look
 import javax.inject.Inject
 
 /**
@@ -23,6 +28,7 @@ import javax.inject.Inject
 @AndroidEntryPoint
 class BuisDream : DreamService(), LifecycleOwner, SavedStateRegistryOwner {
     @Inject lateinit var stills: DreamStills
+    @Inject lateinit var profiles: ProfileRepository
     @Inject lateinit var guide: EpgGuide
     @Inject lateinit var catalog: nl.jordy.iptv.data.sync.CatalogRefresh
 
@@ -45,7 +51,10 @@ class BuisDream : DreamService(), LifecycleOwner, SavedStateRegistryOwner {
         val view = ComposeView(this).apply {
             setViewTreeLifecycleOwner(this@BuisDream)
             setViewTreeSavedStateRegistryOwner(this@BuisDream)
-            setContent { IptvTheme { DreamScreen(stills.load()) } }
+            setContent {
+                val look by profiles.current.collectAsState()
+                IptvTheme(Look.of(look?.look ?: 0)) { DreamScreen(remember { stills.load() }) }
+            }
         }
         setContentView(view)
         registry.currentState = Lifecycle.State.STARTED
