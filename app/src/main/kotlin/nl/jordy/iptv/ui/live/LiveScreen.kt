@@ -93,7 +93,21 @@ import nl.jordy.iptv.data.db.CategoryEntity
 import nl.jordy.iptv.data.db.LiveChannelEntity
 import nl.jordy.iptv.data.repo.EpgRepository
 import nl.jordy.iptv.data.repo.Guide
+import nl.jordy.iptv.data.repo.GuideDraft
 import nl.jordy.iptv.data.repo.GuideRepository
+import nl.jordy.iptv.data.repo.PickedChannel
+import nl.jordy.iptv.ui.favorites.GuideButtonDialogs
+import nl.jordy.iptv.ui.favorites.GuideButtonState
+import nl.jordy.iptv.ui.favorites.GuideNameDialog
+import nl.jordy.iptv.ui.favorites.guideButton
+import nl.jordy.iptv.ui.favorites.rememberGuideButtonState
+import kotlinx.coroutines.flow.StateFlow
+import nl.jordy.iptv.ui.favorites.StopPickingDialog
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import nl.jordy.iptv.ui.favorites.GuidePickDialog
 import nl.jordy.iptv.data.profile.ProfileRepository
 import nl.jordy.iptv.data.settings.filteredBy
@@ -176,15 +190,15 @@ class LiveViewModel @Inject constructor(
      * "Alle zenders", the profile's own guides and the themes first: every channel once. Below them the
      * provider's own categories, under "Per aanbieder".
      */
-    val sections = combine(categories, lineup, guides.guides) { cats, all, own ->
+    val sections: StateFlow<List<Pair<String?, List<CategoryEntity>>>?> = combine(categories, lineup, guides.guides) { cats, all, own ->
         if (all == null || cats == null) return@combine null
-        if (all.isEmpty()) return@combine listOf<Pair<String?, List<CategoryEntity>>>(null to cats)
         fun entry(id: String, name: String) = CategoryEntity(ContentType.LIVE, id, name, 0, 0)
-        val filled = own.filter { it.channels.isNotEmpty() }
+        val mine = own.map { entry(PlayerRoute.guideCategory(it.id), it.name) }
+        if (all.isEmpty()) return@combine listOf(null to mine, PROVIDERS to cats)
         // Always there, also next to an own guide called "Sport": that one hid ESPN and Ziggo Sport.
         val themes = ChannelMerge.themes.filter { t -> all.of(t).size >= 3 }
         val merged = listOf(entry(PlayerRoute.lineupCategory(), "Alle zenders")) +
-            filled.map { entry(PlayerRoute.guideCategory(it.id), it.name) } +
+            mine +
             themes.map { entry(PlayerRoute.lineupCategory(it), it) }
         listOf(null to merged, PROVIDERS to cats)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
@@ -217,7 +231,7 @@ class LiveViewModel @Inject constructor(
     val selected = combine(explicitCategory, sections) { picked, s ->
         val cats = s?.flatMap { it.second }
         // A profile switch can hide the picked category; fall back to the first one then.
-        picked?.takeIf { id -> cats?.any { it.id == id } == true } ?: cats?.firstOrNull()?.id
+        picked?.takeIf { id -> cats?.any { it.id == id } == true } ?: cats?.firstOrNull { PlayerRoute.guideId(it.id) == null }?.id
     }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -243,7 +257,16 @@ class LiveViewModel @Inject constructor(
     /** Last focused channel, so coming back from the player lands on it. */
     var lastChannel: Int? = null
 
-    fun select(categoryId: String) { explicitCategory.value = categoryId }
+    /** The guide on the button, also while another list is shown. */
+    val lastGuide = MutableStateFlow<Long?>(null)
+
+    fun select(categoryId: String) {
+        explicitCategory.value = categoryId
+        PlayerRoute.guideId(categoryId)?.let { lastGuide.value = it }
+    }
+
+    fun rename(g: Guide, name: String) = viewModelScope.launch { guides.rename(g.id, name) }
+    fun delete(g: Guide) = viewModelScope.launch { guides.delete(g.id) }
 
     /** What Up/Down zap through: the list the channel was picked from. */
     fun zapCategory(c: LiveChannelEntity): String =
@@ -264,6 +287,37 @@ class LiveViewModel @Inject constructor(
         guides.toggleInOnlyGuide(id, c.name, c.logoUrl)
     }
 
+    private val _draft = MutableStateFlow<GuideDraft?>(null)
+
+    /** Set while channels are being ticked for a guide ("Maak gids"); stays while you switch lists. */
+    val draft = _draft.asStateFlow()
+
+    init {
+        // The guide belongs to a profile: someone else's turn ends the picking.
+        viewModelScope.launch { profiles.currentId.distinctUntilChanged().drop(1).collect { _draft.value = null } }
+    }
+
+    /** Starts ticking for this guide, or for a new one (null), from all channels. */
+    fun startPicking(guideId: Long?) = viewModelScope.launch {
+        _draft.value = GuideDraft.of(guideId?.let { id -> guides.guides.first().firstOrNull { it.id == id } })
+        explicitCategory.value = null
+    }
+
+    fun tick(c: LiveChannelEntity) = _draft.update { it?.toggle(PickedChannel(c.streamId, c.name, c.logoUrl), versions.value[c.streamId].orEmpty()) }
+
+    fun stopPicking() { _draft.value = null }
+
+    /** Stores the ticks, shows that guide here and hands over its id. */
+    fun savePicked(name: String, onSaved: (Long) -> Unit) {
+        // Taken out first: a second OK finds nothing to save.
+        val d = _draft.value ?: return
+        _draft.value = null
+        viewModelScope.launch {
+            val id = d.guideId?.also { guides.setChannels(it, d.channels) } ?: guides.create(name, d.channels)
+            onSaved(id)
+        }
+    }
+
     fun toggleIn(g: Guide, c: LiveChannelEntity) = viewModelScope.launch { guides.toggle(g.id, c.streamId, c.name, c.logoUrl) }
 }
 
@@ -278,10 +332,20 @@ internal fun channelOptions(archive: Boolean, guide: Boolean, onNow: Boolean): L
     add(ChannelOption.FAVORITE)
 }
 
-/** Films and Series, but with channels: what's on on top, the lists as filters, a card per channel. OK plays, holding OK gives the rest. */
+/**
+ * Films and Series, but with channels: what's on on top, the lists as filters, a card per channel. OK plays,
+ * holding OK gives the rest. After "Maak gids" OK ticks a channel instead, until Klaar or Annuleren.
+ */
 @OptIn(ExperimentalComposeUiApi::class, ExperimentalFoundationApi::class)
 @Composable
-fun LiveScreen(onPlay: (PlayerRoute) -> Unit, vm: LiveViewModel = hiltViewModel()) {
+fun LiveScreen(
+    onPlay: (PlayerRoute) -> Unit,
+    onOpenGuide: (Long) -> Unit,
+    /** Came from Favorieten to tick channels: the filters take focus once they're there. */
+    arrivedToPick: Boolean,
+    onArrived: () -> Unit,
+    vm: LiveViewModel = hiltViewModel(),
+) {
     val categories by vm.categories.collectAsStateWithLifecycle()
     val sections by vm.sections.collectAsStateWithLifecycle()
     val guides by vm.guideList.collectAsStateWithLifecycle()
@@ -297,8 +361,22 @@ fun LiveScreen(onPlay: (PlayerRoute) -> Unit, vm: LiveViewModel = hiltViewModel(
     val chips = remember { FocusRequester() }
     var gridHasFocus by remember { mutableStateOf(false) }
 
-    // Inside the grid, Back first returns to the filters; the shell handles the next Back.
-    BackHandler(enabled = gridHasFocus) { chips.requestFocus() }
+    val draft by vm.draft.collectAsStateWithLifecycle()
+    var naming by remember { mutableStateOf(false) }
+    var stopping by remember { mutableStateOf(false) }
+    val done = remember { FocusRequester() }
+    fun stop() {
+        // Its button goes away: focus moves first, or it would fall back to the rail.
+        chips.requestFocus()
+        vm.stopPicking()
+    }
+    fun askToStop() { if (draft?.changed == true) stopping = true else stop() }
+    // Nothing ticked for a new guide: nothing to save yet.
+    val canSave = draft?.let { it.guideId != null || it.channels.isNotEmpty() } == true
+
+    BackHandler(enabled = draft != null) { askToStop() }
+    // Inside the grid, Back first returns to the filters, or to Klaar while picking; the shell handles the next Back.
+    BackHandler(enabled = gridHasFocus) { (if (canSave) done else chips).requestFocus() }
 
     val cats = categories
     val lists = sections
@@ -312,6 +390,27 @@ fun LiveScreen(onPlay: (PlayerRoute) -> Unit, vm: LiveViewModel = hiltViewModel(
         vm.lastChannel = c.streamId
         onPlay(PlayerRoute(PlayerRoute.Kind.LIVE, c.streamId, c.name, categoryId = vm.zapCategory(c), fromStart = fromStart))
     }
+
+    // Back from the timeline of a guide just saved: on that guide in the filters, not on the rail.
+    var backFromGuide by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(arrivedToPick) {
+        if (!arrivedToPick && !backFromGuide) return@LaunchedEffect
+        backFromGuide = false
+        repeat(2) { withFrameNanos { } }
+        runCatching { chips.requestFocus() }
+        onArrived()
+    }
+    // Shown here too, so Back from its timeline lands on it.
+    fun openGuide(id: Long) { backFromGuide = true; vm.select(PlayerRoute.guideCategory(id)); onOpenGuide(id) }
+    fun save(name: String) {
+        chips.requestFocus()
+        vm.savePicked(name, ::openGuide)
+    }
+    fun pickChannels(g: Guide?) { chips.requestFocus(); vm.startPicking(g?.id) }
+    val button = rememberGuideButtonState()
+    val lastGuide by vm.lastGuide.collectAsStateWithLifecycle()
+    val guide = guides.firstOrNull { it.id == PlayerRoute.guideId(selected) }
+    val shownGuide = guide ?: guides.firstOrNull { it.id == lastGuide } ?: guides.firstOrNull()
 
     // Another list starts at the top; coming back from the player keeps the place.
     val state = rememberSaveable(selected, saver = LazyGridState.Saver) { LazyGridState() }
@@ -331,9 +430,13 @@ fun LiveScreen(onPlay: (PlayerRoute) -> Unit, vm: LiveViewModel = hiltViewModel(
         }
         SpotlightText(spotlight.current)
         Row(verticalAlignment = Alignment.CenterVertically) {
-            ListChips(lists, selected, { picked = true; vm.select(it) }, onPickProvider = { pickProvider = true }, Modifier.weight(1f).focusRequester(chips))
+            ListChips(lists, shownGuide.takeIf { draft == null }, button, selected, ::openGuide, onNew = { pickChannels(null) }.takeIf { draft == null }, { picked = true; vm.select(it) }, onPickProvider = { pickProvider = true }, Modifier.weight(1f).focusRequester(chips))
+            if (draft != null) {
+                if (canSave) Chip("Klaar", true, Modifier.padding(start = 8.dp).focusRequester(done)) { if (draft?.guideId == null) naming = true else save("") }
+                Chip("Annuleren", false, Modifier.padding(start = 8.dp)) { askToStop() }
+            }
             Text(
-                if (gridHasFocus) "OK vasthouden: opties" else if (channels.itemCount == 1) "1 zender" else "${channels.itemCount} zenders",
+                if (draft != null) "${draft?.channels?.size} gekozen" else if (gridHasFocus || button.focused) "OK vasthouden: opties" else if (channels.itemCount == 1) "1 zender" else "${channels.itemCount} zenders",
                 style = MaterialTheme.typography.labelLarge.copy(shadow = OverPicture), color = TextSecondary, modifier = Modifier.padding(horizontal = 16.dp),
             )
         }
@@ -364,15 +467,26 @@ fun LiveScreen(onPlay: (PlayerRoute) -> Unit, vm: LiveViewModel = hiltViewModel(
                     line = now?.title,
                     progress = now?.progress(),
                     imageUrl = now?.imageUrl,
-                    onClick = { play(channel) },
-                    favorite = isFavorite(channel),
-                    onLongClick = { optionsFor = channel },
+                    onClick = { if (draft != null) vm.tick(channel) else play(channel) },
+                    favorite = draft == null && isFavorite(channel),
+                    checked = draft?.has(channel.streamId, versions[channel.streamId].orEmpty()) == true,
+                    onLongClick = if (draft != null) null else ({ optionsFor = channel }),
                     modifier = Modifier.fillMaxWidth().focusRequester(itemFocus).spot("channel/${channel.streamId}", now?.imageUrl ?: ChannelLogos.of(channel.name, channel.logoUrl)) { vm.spotlight(channel) },
                 )
             }
         } }
     }
     if (pickProvider) ProviderDialog(lists.last().second, selected, filtered, vm::toggleShowAll, onPick = { picked = true; vm.select(it); pickProvider = false }, onDismiss = { pickProvider = false })
+    GuideButtonDialogs(
+        button, guides, guide?.id,
+        onPick = { picked = true; vm.select(PlayerRoute.guideCategory(it.id)) },
+        onOpenGuide = ::openGuide,
+        onPickChannels = ::pickChannels,
+        onRename = vm::rename,
+        onDelete = { chips.requestFocus(); vm.delete(it) },
+    )
+    if (naming) GuideNameDialog("Nieuwe gids", "", onSave = { naming = false; save(it) }, onDismiss = { naming = false }, unnamed = GuideRepository.freeName(guides.map { it.name }))
+    if (stopping) StopPickingDialog(onStop = { stopping = false; stop() }, onDismiss = { stopping = false })
     optionsFor?.let { ch ->
         OptionsDialog(ch, isFavorite(ch), vm::guide, onDismiss = { optionsFor = null }) { option ->
             optionsFor = null
@@ -403,20 +517,27 @@ fun LiveScreen(onPlay: (PlayerRoute) -> Unit, vm: LiveViewModel = hiltViewModel(
     }
 }
 
-/** "Alle zenders · Mijn zenders · Kids … · Per aanbieder"; the last opens the provider's own long list and carries the name of what was picked there. */
+/** "Alle zenders · Mijn gids ▾ · Tijdlijn · Kids … · Per aanbieder"; the last opens the provider's own long list and carries the name of what was picked there. */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-private fun ListChips(sections: List<Pair<String?, List<CategoryEntity>>>, selected: String?, onPick: (String) -> Unit, onPickProvider: () -> Unit, modifier: Modifier) {
+private fun ListChips(sections: List<Pair<String?, List<CategoryEntity>>>, guide: Guide?, button: GuideButtonState, selected: String?, onOpenGuide: (Long) -> Unit, onNew: (() -> Unit)?, onPick: (String) -> Unit, onPickProvider: () -> Unit, modifier: Modifier) {
     val on = remember { FocusRequester() }
     // Without "Alle zenders" there is one section: the provider's.
-    val own = if (sections.size > 1) sections.first().second else emptyList()
+    val own = if (sections.size > 1) sections.first().second.filter { PlayerRoute.guideId(it.id) == null } else emptyList()
     val picked = sections.last().second.firstOrNull { it.id == selected }
     LazyRow(
         modifier = modifier.focusRestorer(on),
         contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        items(own, key = { it.id }) { c -> Chip(c.name, c.id == selected, if (c.id == selected) Modifier.focusRequester(on) else Modifier) { onPick(c.id) } }
+        fun lists(l: List<CategoryEntity>) = items(l, key = { it.id }) { c -> Chip(c.name, c.id == selected, if (c.id == selected) Modifier.focusRequester(on) else Modifier) { onPick(c.id) } }
+        lists(own.take(1))
+        // Not while channels are being ticked: then it's about the guide being made.
+        if (onNew != null) {
+            val picked = PlayerRoute.guideId(selected) != null
+            guideButton(button, guide, picked, if (picked) Modifier.focusRequester(on) else Modifier, { onPick(PlayerRoute.guideCategory(it.id)) }, onOpenGuide, onNew)
+        }
+        lists(own.drop(1))
         item(key = "provider") { Chip(picked?.name ?: PROVIDERS, picked != null, if (picked != null) Modifier.focusRequester(on) else Modifier, onClick = onPickProvider) }
     }
 }

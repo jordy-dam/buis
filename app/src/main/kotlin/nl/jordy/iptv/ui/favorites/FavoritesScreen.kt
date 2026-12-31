@@ -27,6 +27,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -139,13 +140,18 @@ class FavoritesViewModel @Inject constructor(
 
     private val picked = MutableStateFlow<FavoritesEntry?>(null)
 
+    /** The guide on the button, also while Films or Series is shown. */
+    val lastGuide = MutableStateFlow<Long?>(null)
+
     /** The list that's shown: the one last picked while it still exists, else the first. */
     val selected = combine(picked, state) { p, s -> p?.takeIf { s?.entries?.contains(it) == true } ?: s?.entries?.firstOrNull() }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
-    fun select(e: FavoritesEntry) { picked.value = e }
+    fun select(e: FavoritesEntry) {
+        picked.value = e
+        if (e is FavoritesEntry.OfGuide) lastGuide.value = e.id
+    }
 
-    fun create(name: String) = viewModelScope.launch { picked.value = FavoritesEntry.OfGuide(guides.create(name)) }
     fun rename(g: Guide, name: String) = viewModelScope.launch { guides.rename(g.id, name) }
     fun delete(g: Guide) = viewModelScope.launch { guides.delete(g.id) }
     fun move(c: GuideChannelEntity, delta: Int) = viewModelScope.launch { guides.move(c.guideId, c.streamId, delta) }
@@ -164,7 +170,9 @@ internal fun moveBy(key: Key): Int? = when (key) {
 
 /**
  * Live TV, but with what's yours: the profile's guides, then its favourite films and series, as filters above the cards.
- * "Tv-gids" opens the picked guide as a timeline. Holding OK on a guide renames or deletes it, on a channel
+ * OK on the guide once more folds out the
+ * others and "+ Nieuwe gids", which goes to Live TV to tick channels.
+ * Holding OK on a guide changes its channels or name or deletes it, on a channel
  * gives its options; moving one goes with the arrows, OK or Back when it's in place.
  */
 @OptIn(ExperimentalComposeUiApi::class, ExperimentalFoundationApi::class)
@@ -174,6 +182,8 @@ fun FavoritesScreen(
     onOpenMovie: (Int) -> Unit,
     onOpenSeries: (Int) -> Unit,
     onOpenGuide: (Long) -> Unit,
+    /** To Live TV to tick channels, for this guide or (null) a new one. */
+    onPickChannels: (Guide?) -> Unit,
     vm: FavoritesViewModel = hiltViewModel(),
 ) {
     val loaded by vm.state.collectAsStateWithLifecycle()
@@ -181,9 +191,16 @@ fun FavoritesScreen(
     val s = loaded ?: return
     val chips = remember { FocusRequester() }
     var gridHasFocus by remember { mutableStateOf(false) }
-    var naming by remember { mutableStateOf<Guide?>(null) }
-    var creating by remember { mutableStateOf(false) }
-    var menuFor by remember { mutableStateOf<Guide?>(null) }
+    val button = rememberGuideButtonState()
+    // Back from the timeline: on the filters again, not on the rail.
+    var backFromGuide by rememberSaveable { mutableStateOf(false) }
+    val openGuide = { id: Long -> backFromGuide = true; onOpenGuide(id) }
+    LaunchedEffect(Unit) {
+        if (!backFromGuide) return@LaunchedEffect
+        backFromGuide = false
+        repeat(2) { withFrameNanos { } }
+        runCatching { chips.requestFocus() }
+    }
     var optionsFor by remember { mutableStateOf<GuideChannelEntity?>(null) }
     // The channel that goes along with the arrows, by stream id.
     var moving by remember { mutableStateOf<Int?>(null) }
@@ -194,6 +211,8 @@ fun FavoritesScreen(
     BackHandler(enabled = moving != null) { moving = null }
 
     val guide = (selected as? FavoritesEntry.OfGuide)?.let { e -> s.guides.firstOrNull { it.id == e.id } }
+    val lastGuide by vm.lastGuide.collectAsStateWithLifecycle()
+    val shownGuide = guide ?: s.guides.firstOrNull { it.id == lastGuide } ?: s.guides.firstOrNull()
     val type = (selected as? FavoritesEntry.OfType)?.type
     val titles = when (type) { ContentType.MOVIE -> s.movies; ContentType.SERIES -> s.series; else -> emptyList() }
     fun play(c: GuideChannelEntity, fromStart: Boolean = false) {
@@ -219,7 +238,7 @@ fun FavoritesScreen(
         }
         SpotlightText(spotlight.current ?: Spotlight("list", guide?.name ?: "Favorieten"))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            ListChips(s, selected, vm::select, onHold = { menuFor = it }, onOpenGuide, onNew = { creating = true }, Modifier.weight(1f).focusRequester(chips))
+            ListChips(s, shownGuide, button, selected, vm::select, openGuide, onNew = { onPickChannels(null) }, Modifier.weight(1f).focusRequester(chips))
             Text(
                 when {
                     moving != null -> "Pijltjes: verplaatsen · OK: klaar"
@@ -232,8 +251,8 @@ fun FavoritesScreen(
             )
         }
         when {
-            selected == null -> Hint("Nog geen favorieten. Houd OK ingedrukt op een zender in Live TV om hem in Mijn gids te zetten, of op een film of serie.")
-            guide != null && guide.channels.isEmpty() -> Hint("${guide.name} is nog leeg. Houd OK ingedrukt op een zender in Live TV om hem toe te voegen.")
+            selected == null -> Hint("Nog geen favorieten. Maak een gids met je eigen zenders, of houd OK ingedrukt op een film of serie.")
+            guide != null && guide.channels.isEmpty() -> Hint("${guide.name} is nog leeg. Houd OK ingedrukt op ${guide.name} hierboven en kies Zenders kiezen.")
         }
         // The channel being moved stays in view, with the row above it.
         val at = guide?.channels?.indexOfFirst { it.streamId == moving } ?: -1
@@ -314,40 +333,32 @@ fun FavoritesScreen(
             onDismiss = { optionsFor = null },
         )
     }
-    if (creating) {
-        GuideNameDialog("Nieuwe gids", "", onSave = { vm.create(it); creating = false }, onDismiss = { creating = false })
-    }
-    naming?.let { g ->
-        GuideNameDialog("Naam wijzigen", g.name, onSave = { vm.rename(g, it); naming = null }, onDismiss = { naming = null })
-    }
-    menuFor?.let { g ->
-        GuideMenuDialog(
-            g,
-            onRename = { menuFor = null; naming = g },
-            onDelete = { vm.delete(g); menuFor = null; chips.requestFocus() },
-            onDismiss = { menuFor = null },
-        )
-    }
+    GuideButtonDialogs(
+        button, s.guides, guide?.id,
+        onPick = { vm.select(FavoritesEntry.OfGuide(it.id)) },
+        onOpenGuide = openGuide,
+        onPickChannels = onPickChannels,
+        onRename = vm::rename,
+        onDelete = { chips.requestFocus(); vm.delete(it) },
+    )
 }
 
-/** "Mijn zenders · Films · Series · Tv-gids · + Nieuwe gids". "Tv-gids" is there for a guide with channels. */
+/** "Mijn gids ▾ · Tijdlijn · Films · Series", see [guideButton]. */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-private fun ListChips(s: FavoritesState, selected: FavoritesEntry?, onPick: (FavoritesEntry) -> Unit, onHold: (Guide) -> Unit, onOpenGuide: (Long) -> Unit, onNew: () -> Unit, modifier: Modifier) {
+private fun ListChips(s: FavoritesState, guide: Guide?, button: GuideButtonState, selected: FavoritesEntry?, onPick: (FavoritesEntry) -> Unit, onOpenGuide: (Long) -> Unit, onNew: () -> Unit, modifier: Modifier) {
     val on = remember { FocusRequester() }
     LazyRow(
         modifier = modifier.focusRestorer(on),
         contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        items(s.entries, key = { "$it" }) { e ->
-            val guide = (e as? FavoritesEntry.OfGuide)?.let { g -> s.guides.firstOrNull { it.id == g.id } }
-            val name = guide?.name ?: if (e == FavoritesEntry.OfType(ContentType.MOVIE)) "Films" else "Series"
-            Chip(name, e == selected, if (e == selected) Modifier.focusRequester(on) else Modifier, onLongClick = guide?.let { { onHold(it) } }) { onPick(e) }
+        fun on(e: FavoritesEntry) = if (e == selected) Modifier.focusRequester(on) else Modifier
+        val picked = selected is FavoritesEntry.OfGuide
+        guideButton(button, guide, picked, if (picked || selected == null) Modifier.focusRequester(on) else Modifier, { onPick(FavoritesEntry.OfGuide(it.id)) }, onOpenGuide, onNew, timeline = picked)
+        items(s.entries.filterIsInstance<FavoritesEntry.OfType>(), key = { "$it" }) { e ->
+            Chip(if (e.type == ContentType.MOVIE) "Films" else "Series", e == selected, on(e)) { onPick(e) }
         }
-        val open = s.guides.firstOrNull { FavoritesEntry.OfGuide(it.id) == selected && it.channels.isNotEmpty() }
-        if (open != null) item(key = "timeline") { Chip("Tv-gids", false) { onOpenGuide(open.id) } }
-        item(key = "new") { Chip("+ Nieuwe gids", false, if (selected == null) Modifier.focusRequester(on) else Modifier, onClick = onNew) }
     }
 }
 

@@ -89,7 +89,9 @@ import androidx.compose.runtime.CompositionLocalProvider
 import nl.jordy.iptv.ui.components.PrimaryButton
 import nl.jordy.iptv.ui.components.SecondaryButton
 import nl.jordy.iptv.ui.favorites.FavoritesScreen
+import nl.jordy.iptv.data.repo.StarterGuide
 import nl.jordy.iptv.ui.live.LiveScreen
+import nl.jordy.iptv.ui.live.LiveViewModel
 import nl.jordy.iptv.ui.search.SearchScreen
 import nl.jordy.iptv.ui.settings.SettingsScreen
 import androidx.compose.ui.draw.paint
@@ -181,6 +183,17 @@ fun ShellScreen(
         tab = t
     }
 
+    // From Favorieten to Live TV, to tick channels for a guide. The same view model Live TV gets.
+    val live: LiveViewModel = hiltViewModel()
+    var arrivedToPick by remember { mutableStateOf(false) }
+    fun pickChannels(guideId: Long?) {
+        live.startPicking(guideId)
+        arrivedToPick = true
+        // Before Favorieten goes: its focused button would hand focus to its own tab, which opens it again.
+        railFocus.getValue(Tab.LIVE).requestFocus()
+        openNow(Tab.LIVE)
+    }
+
     // Back: any tab → Home → "Afsluiten?". Screens handle their own inner Back first.
     BackHandler {
         if (tab != Tab.HOME) {
@@ -256,10 +269,10 @@ fun ShellScreen(
         Box(Modifier.fillMaxSize().padding(top = TOP, end = SafeArea, start = 24.dp)) {
             when (tab) {
                 Tab.HOME -> HomeScreen(onPlay = onPlay, onOpenMovie = onOpenMovie, onOpenSeries = onOpenSeries, onOpenTaste = onOpenTaste)
-                Tab.LIVE -> LiveScreen(onPlay = onPlay)
+                Tab.LIVE -> LiveScreen(onPlay = onPlay, onOpenGuide = onOpenGuide, arrivedToPick = arrivedToPick, onArrived = { arrivedToPick = false }, vm = live)
                 Tab.MOVIES -> MoviesScreen(onOpenMovie = onOpenMovie)
                 Tab.SERIES -> SeriesScreen(onOpenSeries = onOpenSeries)
-                Tab.FAVORITES -> FavoritesScreen(onPlay = onPlay, onOpenMovie = onOpenMovie, onOpenSeries = onOpenSeries, onOpenGuide = onOpenGuide)
+                Tab.FAVORITES -> FavoritesScreen(onPlay = onPlay, onOpenMovie = onOpenMovie, onOpenSeries = onOpenSeries, onOpenGuide = onOpenGuide, onPickChannels = { pickChannels(it?.id) })
                 Tab.SEARCH -> SearchScreen(onPlay = onPlay, onOpenMovie = onOpenMovie, onOpenSeries = onOpenSeries)
                 Tab.SETTINGS -> SettingsScreen(onRefreshCatalog = onRefreshCatalog, onLoggedOut = onLoggedOut, onEditProfile = onEditProfile, onOpenHistory = onOpenHistory, onOpenChannelHealth = onOpenChannelHealth, onOpenTasteProfile = onOpenTasteProfile)
             }
@@ -272,7 +285,7 @@ fun ShellScreen(
 }
 
 @HiltViewModel
-class ShellViewModel @Inject constructor(profiles: ProfileRepository, enricher: MovieEnricher, catalog: CatalogSync, guide: EpgGuide) : ViewModel() {
+class ShellViewModel @Inject constructor(profiles: ProfileRepository, enricher: MovieEnricher, catalog: CatalogSync, guide: EpgGuide, starter: StarterGuide) : ViewModel() {
     val profile = profiles.current
 
     /** The catalog or the guide is being refreshed in the background. */
@@ -283,6 +296,7 @@ class ShellViewModel @Inject constructor(profiles: ProfileRepository, enricher: 
         // The guide refreshes from MainActivity.onStart; until then channel rows use the short EPG.
         // Film details for the genre filter: resumes where it stopped, then only new films.
         enricher.start()
+        viewModelScope.launch { starter.run() }
     }
 }
 

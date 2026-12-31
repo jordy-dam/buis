@@ -1,5 +1,11 @@
 package nl.jordy.iptv.ui.components
 
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.Alignment
+import androidx.tv.material3.Icon
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
@@ -22,7 +28,7 @@ import nl.jordy.iptv.ui.theme.TextPrimary
 
 /** A pill-shaped choice: filters above a grid. */
 @Composable
-fun Chip(text: String, selected: Boolean, modifier: Modifier = Modifier, onLongClick: (() -> Unit)? = null, /** A suggestion among others instead of a filter: roomier, with a thin line around it. */ large: Boolean = false, onClick: () -> Unit) {
+fun Chip(text: String, selected: Boolean, modifier: Modifier = Modifier, onLongClick: (() -> Unit)? = null, /** An arrow after the text: OK folds out more. */ unfolds: Boolean = false, /** A suggestion among others instead of a filter: roomier, with a thin line around it. */ large: Boolean = false, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
         onLongClick = onLongClick,
@@ -32,11 +38,13 @@ fun Chip(text: String, selected: Boolean, modifier: Modifier = Modifier, onLongC
         colors = if (selected) Focus.bar(Brand, OnBrand) else Focus.bar(Color.Transparent),
         border = if (large) Focus.outline(50.dp, resting = true) else Focus.outline(50.dp),
     ) {
-        Text(
-            text,
-            style = (if (large) MaterialTheme.typography.titleMedium else MaterialTheme.typography.labelLarge).let { if (selected) it else it.copy(shadow = OverPicture) },
-            color = if (selected) Color.Unspecified else TextPrimary,
-            modifier = if (large) Modifier.padding(horizontal = 18.dp, vertical = 9.dp) else Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-        )
+        Row(if (large) Modifier.padding(horizontal = 18.dp, vertical = 9.dp) else Modifier.padding(horizontal = 14.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text,
+                style = (if (large) MaterialTheme.typography.titleMedium else MaterialTheme.typography.labelLarge).let { if (selected) it else it.copy(shadow = OverPicture) },
+                color = if (selected) Color.Unspecified else TextPrimary,
+            )
+            if (unfolds) Icon(Icons.Filled.ArrowDropDown, contentDescription = null, modifier = Modifier.size(16.dp))
+        }
     }
 }

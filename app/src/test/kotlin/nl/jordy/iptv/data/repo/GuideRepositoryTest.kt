@@ -94,4 +94,51 @@ class GuideRepositoryTest {
         assertTrue(guides.channelIds.first().isEmpty())
         assertEquals("the guide still covers it for the household", listOf(101), db.guides().allChannelIds())
     }
+
+    private fun picked(id: Int) = PickedChannel(id, "Zender $id", null)
+
+    @Test
+    fun `a guide made from ticks keeps the order they were ticked in`() = runTest {
+        profiles.ensureOne()
+        val id = guides.create("Sport", listOf(picked(30), picked(10), picked(20)))
+        val g = guides.guides.first().single()
+        assertEquals(id, g.id)
+        assertEquals("Sport", g.name)
+        assertEquals(listOf(30, 10, 20), g.channels.map { it.streamId })
+    }
+
+    @Test
+    fun `changing the ticks of a guide drops what was unticked and leaves other guides alone`() = runTest {
+        profiles.ensureOne()
+        val sport = guides.create("Sport", listOf(picked(1), picked(2), picked(3)))
+        guides.create("Kids", listOf(picked(1), picked(9)))
+        val draft = GuideDraft.of(guides.guides.first().first { it.id == sport })
+            .toggle(picked(2), emptyList()).toggle(picked(4), emptyList())
+        guides.setChannels(sport, draft.channels)
+        assertEquals(listOf(listOf(1, 3, 4), listOf(1, 9)), guides.guides.first().map { g -> g.channels.map { it.streamId } })
+    }
+
+    @Test
+    fun `another version of a ticked channel counts as the same one`() {
+        val draft = GuideDraft.of(null).toggle(picked(101), listOf(101, 102))
+        // "Alle zenders" can show 102 for a channel whose 101 is in the guide.
+        assertTrue(draft.has(102, listOf(101, 102)))
+        assertTrue("out, not in twice", draft.toggle(picked(102), listOf(101, 102)).channels.isEmpty())
+        assertFalse(draft.has(102, emptyList()))
+    }
+
+    @Test
+    fun `ticking and unticking again leaves nothing to lose`() {
+        val draft = GuideDraft.of(null)
+        assertFalse(draft.changed)
+        assertTrue(draft.toggle(picked(1), emptyList()).changed)
+        assertFalse(draft.toggle(picked(1), emptyList()).toggle(picked(1), emptyList()).changed)
+    }
+
+    @Test
+    fun `a second guide without a name can be told from the first`() = runTest {
+        profiles.ensureOne()
+        repeat(3) { guides.create(" ", listOf(picked(1))) }
+        assertEquals(listOf("Mijn gids", "Mijn gids 2", "Mijn gids 3"), guides.guides.first().map { it.name })
+    }
 }

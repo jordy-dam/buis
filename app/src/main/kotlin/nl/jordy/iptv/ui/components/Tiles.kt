@@ -9,6 +9,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import nl.jordy.iptv.ui.theme.Brand
+import nl.jordy.iptv.ui.theme.OnBrand
 import nl.jordy.iptv.ui.theme.BrandText
 import nl.jordy.iptv.ui.theme.FocusLine
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -242,7 +244,7 @@ private val FACES = BiasAlignment(0f, -0.6f)
  * corner. Without one the logo stands large on its own strongest colour.
  */
 @Composable
-fun ChannelCard(name: String, providerLogo: String?, line: String?, progress: Float?, onClick: () -> Unit, modifier: Modifier = Modifier, /** Of the programme, from the guide. */ imageUrl: String? = null, /** "Morgen 15:00", for a programme that isn't on yet. */ time: String? = null, favorite: Boolean = false, onLongClick: (() -> Unit)? = null) {
+fun ChannelCard(name: String, providerLogo: String?, line: String?, progress: Float?, onClick: () -> Unit, modifier: Modifier = Modifier, /** Of the programme, from the guide. */ imageUrl: String? = null, /** "Morgen 15:00", for a programme that isn't on yet. */ time: String? = null, favorite: Boolean = false, /** While picking channels for a guide: ticked or not. */ checked: Boolean = false, onLongClick: (() -> Unit)? = null) {
     val context = LocalContext.current
     val logoUrl = ChannelLogos.of(name, providerLogo)
     // Addresses that no longer work: the logo instead of the picture, the name instead of the logo.
@@ -286,6 +288,9 @@ fun ChannelCard(name: String, providerLogo: String?, line: String?, progress: Fl
             )
             if (progress != null) Box(Modifier.align(Alignment.BottomStart).fillMaxWidth(progress).height(2.dp).background(Live))
             if (favorite) androidx.tv.material3.Icon(Icons.Filled.Favorite, contentDescription = "Favoriet", tint = Heart, modifier = Modifier.align(Alignment.TopEnd).padding(8.dp).size(14.dp))
+            if (checked) Box(Modifier.align(Alignment.TopEnd).padding(6.dp).size(24.dp).background(Brand, RoundedCornerShape(50)), contentAlignment = Alignment.Center) {
+                androidx.tv.material3.Icon(Icons.Filled.Check, contentDescription = "Gekozen", tint = OnBrand, modifier = Modifier.size(18.dp))
+            }
         }
     }
 }

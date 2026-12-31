@@ -16,6 +16,28 @@ import javax.inject.Singleton
 /** A guide with its channels in the profile's order. */
 data class Guide(val id: Long, val name: String, val channels: List<GuideChannelEntity>)
 
+/** A channel ticked for a guide that isn't saved yet. */
+data class PickedChannel(val streamId: Int, val name: String, val logoUrl: String?)
+
+/**
+ * "Maak gids": the channels ticked so far, for a new guide ([guideId] null) or an existing one. Nothing is
+ * stored until it's saved, so stopping halfway leaves a guide as it was.
+ */
+data class GuideDraft(val guideId: Long?, val channels: List<PickedChannel>, private val before: List<PickedChannel> = channels) {
+    val changed get() = channels != before
+
+    /** In when it or another of its [versions] is ticked. */
+    fun has(streamId: Int, versions: List<Int>): Boolean = channels.any { it.streamId == streamId || it.streamId in versions }
+
+    /** Ticks [c] at the end, or takes it out, whichever of its [versions] was in. */
+    fun toggle(c: PickedChannel, versions: List<Int>): GuideDraft =
+        copy(channels = if (has(c.streamId, versions)) channels.filterNot { it.streamId == c.streamId || it.streamId in versions } else channels + c)
+
+    companion object {
+        fun of(guide: Guide?) = GuideDraft(guide?.id, guide?.channels.orEmpty().map { PickedChannel(it.streamId, it.name, it.logoUrl) })
+    }
+}
+
 /**
  * The watching profile's own guides ("Mijn gids", "Sport"): channels from any category, in an order
  * the profile chooses. They replace favourite channels; the flows follow a profile switch.
@@ -35,10 +57,27 @@ class GuideRepository @Inject constructor(private val db: AppDatabase, private v
     /** Channels in any of the profile's guides: the heart in Live TV. */
     val channelIds: Flow<Set<Int>> = guides.map { g -> g.flatMap { it.channels }.map { it.streamId }.toSet() }
 
-    /** A blank name becomes "Mijn gids". Returns the new guide's id. */
+    /** A blank name becomes "Mijn gids", or "Mijn gids 2" when there is one. Returns the new guide's id. */
     suspend fun create(name: String): Long {
         val profile = profiles.currentId()
-        return dao.insert(GuideEntity(profileId = profile, name = nameOrDefault(name), position = dao.guidesNow(profile).size))
+        val now = dao.guidesNow(profile)
+        return dao.insert(GuideEntity(profileId = profile, name = name.trim().ifEmpty { freeName(now.map { it.name }) }, position = now.size))
+    }
+
+    /** A new guide with its channels, in the order they were ticked. */
+    suspend fun create(name: String, channels: List<PickedChannel>): Long = db.withTransaction {
+        create(name).also { setChannels(it, channels) }
+    }
+
+    /** "Mijn gids" for a profile that has no guide at all; nothing when it has one. */
+    suspend fun createFirst(profileId: Long, channels: List<PickedChannel>) = db.withTransaction {
+        if (dao.guidesNow(profileId).isEmpty()) setChannels(dao.insert(GuideEntity(profileId = profileId, name = DEFAULT_NAME, position = 0)), channels)
+    }
+
+    /** Exactly these channels, in this order. */
+    suspend fun setChannels(guideId: Long, channels: List<PickedChannel>) = db.withTransaction {
+        dao.clear(guideId)
+        dao.upsertChannels(channels.mapIndexed { i, c -> GuideChannelEntity(guideId, c.streamId, c.name, c.logoUrl, i) })
     }
 
     suspend fun rename(id: Long, name: String) = dao.rename(id, nameOrDefault(name))
@@ -76,6 +115,10 @@ class GuideRepository @Inject constructor(private val db: AppDatabase, private v
 
     companion object {
         const val DEFAULT_NAME = AppDatabase.FIRST_GUIDE_NAME
+
+        /** What a new guide without a name is called, next to guides called [taken]. */
+        fun freeName(taken: List<String>): String =
+            (sequenceOf(DEFAULT_NAME) + generateSequence(2) { it + 1 }.map { "$DEFAULT_NAME $it" }).first { it !in taken }
 
         fun nameOrDefault(name: String): String = name.trim().ifEmpty { DEFAULT_NAME }
 

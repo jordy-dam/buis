@@ -243,6 +243,8 @@ interface GuideDao {
     @Upsert suspend fun upsertChannels(channels: List<GuideChannelEntity>)
     @Query("DELETE FROM guide_channel WHERE guideId = :guideId AND streamId = :streamId")
     suspend fun removeChannel(guideId: Long, streamId: Int)
+    @Query("DELETE FROM guide_channel WHERE guideId = :guideId")
+    suspend fun clear(guideId: Long)
     @Query("SELECT * FROM guide_channel WHERE guideId = :guideId ORDER BY position, name")
     suspend fun channels(guideId: Long): List<GuideChannelEntity>
     /** Every channel in the profile's guides, each guide in its own order. */

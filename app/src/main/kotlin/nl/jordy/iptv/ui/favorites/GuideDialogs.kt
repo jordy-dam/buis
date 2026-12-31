@@ -44,9 +44,9 @@ private fun DialogColumn(content: @Composable () -> Unit) = Column(
     verticalArrangement = Arrangement.spacedBy(20.dp),
 ) { content() }
 
-/** A new guide, or a new name for one. Left empty, it's called "Mijn gids". */
+/** A new guide, or a new name for one. Left empty, it's called [unnamed]. */
 @Composable
-fun GuideNameDialog(title: String, initial: String, onSave: (String) -> Unit, onDismiss: () -> Unit) {
+fun GuideNameDialog(title: String, initial: String, onSave: (String) -> Unit, onDismiss: () -> Unit, unnamed: String = GuideRepository.DEFAULT_NAME) {
     var name by remember { mutableStateOf(initial) }
     val field = remember { FocusRequester() }
     val save = remember { FocusRequester() }
@@ -64,7 +64,7 @@ fun GuideNameDialog(title: String, initial: String, onSave: (String) -> Unit, on
                 imeAction = ImeAction.Done,
                 onImeAction = { onSave(name) },
             )
-            Text("Leeg laten heet hij \"${GuideRepository.DEFAULT_NAME}\".", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+            Text("Leeg laten heet hij \"$unnamed\".", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 PrimaryButton("Opslaan", { onSave(name) }, Modifier.focusRequester(save))
                 SecondaryButton("Annuleren", onDismiss)
@@ -74,46 +74,78 @@ fun GuideNameDialog(title: String, initial: String, onSave: (String) -> Unit, on
     LaunchedEffect(Unit) { field.requestFocus() }
 }
 
-/** Long-press on a guide in Favorieten: rename or delete it. Deleting asks again, focus on Annuleren. */
+/** Long-press on a guide: its timeline, pick its channels, rename or delete it. Deleting asks again, focus on Annuleren. */
 @Composable
-fun GuideMenuDialog(guide: Guide, onRename: () -> Unit, onDelete: () -> Unit, onDismiss: () -> Unit) {
+fun GuideMenuDialog(guide: Guide, onTimeline: () -> Unit, onPickChannels: () -> Unit, onRename: () -> Unit, onDelete: () -> Unit, onDismiss: () -> Unit) {
     var confirm by remember { mutableStateOf(false) }
-    val first = remember(confirm) { FocusRequester() }
+    if (!confirm) {
+        // No onDismiss after an option: each one closes this menu itself, or asks again in its place.
+        val options = listOfNotNull(
+            ("Tijdlijn" to onTimeline).takeIf { guide.channels.isNotEmpty() },
+            "Zenders kiezen" to onPickChannels, "Naam wijzigen" to onRename, "Verwijderen" to { confirm = true },
+        )
+        ChannelMenuDialog(guide.name, options, onDismiss, closeOnPick = false)
+        return
+    }
+    val first = remember { FocusRequester() }
     Dialog(onDismissRequest = onDismiss) {
         DialogColumn {
-            if (!confirm) {
-                Text(guide.name, style = MaterialTheme.typography.headlineMedium)
-                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    PrimaryButton("Naam wijzigen", onRename, Modifier.focusRequester(first))
-                    SecondaryButton("Verwijderen", { confirm = true })
-                    SecondaryButton("Annuleren", onDismiss)
-                }
-            } else {
-                Text("${guide.name} verwijderen?", style = MaterialTheme.typography.headlineMedium)
-                Text(
-                    "De gids en zijn ${guide.channels.size} zenders verdwijnen. De zenders zelf blijven in Live TV.",
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = TextSecondary,
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    SecondaryButton("Annuleren", onDismiss, Modifier.focusRequester(first))
-                    PrimaryButton("Verwijderen", onDelete)
-                }
+            Text("${guide.name} verwijderen?", style = MaterialTheme.typography.headlineMedium)
+            Text(
+                "De gids en zijn ${guide.channels.size} zenders verdwijnen. De zenders zelf blijven in Live TV.",
+                style = MaterialTheme.typography.bodyLarge,
+                color = TextSecondary,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                SecondaryButton("Annuleren", onDismiss, Modifier.focusRequester(first))
+                PrimaryButton("Verwijderen", onDelete)
             }
         }
     }
-    LaunchedEffect(confirm) { first.requestFocus() }
+    LaunchedEffect(Unit) { first.requestFocus() }
 }
 
-/** Holding OK on a channel in a guide: what to do with it, the first one focused. */
+/** The profile's guides, folded out of the one button in Favorieten, and a new one below them. */
 @Composable
-fun ChannelMenuDialog(name: String, options: List<Pair<String, () -> Unit>>, onDismiss: () -> Unit) {
+fun GuideListDialog(guides: List<Guide>, selected: Long?, onPick: (Guide) -> Unit, onNew: () -> Unit, onDismiss: () -> Unit) {
+    val current = remember { FocusRequester() }
+    Dialog(onDismissRequest = onDismiss) {
+        LazyColumn(Modifier.ignoreHeldKey().popupPanel().padding(20.dp).width(320.dp).heightIn(max = 440.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            items(guides, key = { it.id }) { g ->
+                ListItemSurface(g.name, selected = g.id == selected, onClick = { onPick(g) }, modifier = if (g.id == selected) Modifier.focusRequester(current) else Modifier)
+            }
+            item(key = "new") { ListItemSurface("+ Nieuwe gids", selected = false, onClick = onNew) }
+        }
+    }
+    LaunchedEffect(Unit) { runCatching { current.requestFocus() } }
+}
+
+/** Back while picking channels, with something changed: the ticks go only after a second OK. */
+@Composable
+fun StopPickingDialog(onStop: () -> Unit, onDismiss: () -> Unit) {
+    val first = remember { FocusRequester() }
+    Dialog(onDismissRequest = onDismiss) {
+        DialogColumn {
+            Text("Stoppen met kiezen?", style = MaterialTheme.typography.headlineMedium)
+            Text("Wat je hebt aangevinkt wordt niet bewaard.", style = MaterialTheme.typography.bodyLarge, color = TextSecondary)
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                PrimaryButton("Verder kiezen", onDismiss, Modifier.focusRequester(first))
+                SecondaryButton("Stoppen", onStop)
+            }
+        }
+    }
+    LaunchedEffect(Unit) { first.requestFocus() }
+}
+
+/** Holding OK on a channel in a guide, or on a guide: what to do with it, the first one focused. */
+@Composable
+fun ChannelMenuDialog(name: String, options: List<Pair<String, () -> Unit>>, onDismiss: () -> Unit, closeOnPick: Boolean = true) {
     val first = remember { FocusRequester() }
     Dialog(onDismissRequest = onDismiss) {
         Column(Modifier.ignoreHeldKey().popupPanel().padding(20.dp).width(320.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(name, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 14.dp, bottom = 6.dp))
             options.forEachIndexed { i, (label, action) ->
-                ListItemSurface(label, selected = false, onClick = { onDismiss(); action() }, modifier = if (i == 0) Modifier.focusRequester(first) else Modifier)
+                ListItemSurface(label, selected = false, onClick = { if (closeOnPick) onDismiss(); action() }, modifier = if (i == 0) Modifier.focusRequester(first) else Modifier)
             }
         }
     }
