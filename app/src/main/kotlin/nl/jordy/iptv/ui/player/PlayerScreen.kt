@@ -1,6 +1,5 @@
 package nl.jordy.iptv.ui.player
 
-import nl.jordy.iptv.ui.components.ChannelTileHeight
 import nl.jordy.iptv.ui.components.ChannelLogos
 import nl.jordy.iptv.ui.components.CornerTurn
 import androidx.compose.runtime.SideEffect
@@ -49,6 +48,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.runtime.Composable
@@ -137,17 +137,11 @@ import nl.jordy.iptv.ui.components.IconButton
 import nl.jordy.iptv.ui.components.Focus
 import nl.jordy.iptv.ui.components.ignoreHeldKey
 import nl.jordy.iptv.ui.components.ProgressBar
-import nl.jordy.iptv.ui.components.ChannelTile
-import nl.jordy.iptv.ui.components.rememberNowAndNext
 import nl.jordy.iptv.ui.components.progress
 import nl.jordy.iptv.ui.theme.SurfaceRaised
 import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import coil3.compose.AsyncImage
 import nl.jordy.iptv.ui.theme.BrandText
 import nl.jordy.iptv.ui.theme.Live
@@ -186,7 +180,7 @@ private enum class Choice { AUDIO, SUBTITLES, VERSIONS }
  * the title with info, sound and subtitles, at the bottom the progress line and the playing controls.
  * Two modes, never mixed: without the buttons Up/Down zap (live), Left/Right open the controls on the
  * progress line with the first step taken (a film) or on −10/+10 (live), and OK opens them on
- * play/pause, pausing a film at once; a long OK in live opens the channel list. From then on every arrow
+ * play/pause, pausing a film at once; a long OK opens the channels as cards ([ChannelCarousel]), or a series' episodes ([EpisodeCarousel]). From then on every arrow
  * moves within the controls: Up from the buttons to the line, Up again to the top. Sound and subtitles
  * open their choices in place, under their button. Only Back leaves, the innermost layer first.
  */
@@ -207,7 +201,7 @@ fun PlayerScreen(onExit: () -> Unit, vm: PlayerViewModel = hiltViewModel()) {
     var panel by remember { mutableStateOf<Panel?>(null) }
     var focusTarget by remember { mutableStateOf<FocusRequester?>(null) }
     val buttons = remember { ControlFocus() }
-    // Live OK acts on release: held, it opened the channel list instead. Only a press seen going down counts.
+    // Where OK can also be held (live, episodes) it acts on release: held, it opened the cards instead. Only a press seen going down counts.
     var okDown by remember { mutableStateOf(false) }
     var okHeld by remember { mutableStateOf(false) }
     // A position picked on the progress line, not yet sought to: the bar shows it instead.
@@ -371,7 +365,7 @@ fun PlayerScreen(onExit: () -> Unit, vm: PlayerViewModel = hiltViewModel()) {
     fun closePanel() {
         val from = panel
         panel = null
-        focusTarget = if (from == Panel.CHANNELS) buttons.channels else buttons.info
+        focusTarget = if (from.isCards) buttons.cards else buttons.info
     }
     BackHandler(enabled = controls || barUp) { hideBar() }
     BackHandler(enabled = choice != null) { closeChoice() }
@@ -440,8 +434,8 @@ fun PlayerScreen(onExit: () -> Unit, vm: PlayerViewModel = hiltViewModel()) {
                     }
                 }
                 val ok = code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER
-                // Live: OK on release opens the controls; held, the channel list.
-                if (live && ok) {
+                // Live: OK on release opens the controls; held, the channels. An episode: pause, or held the episodes.
+                if (ok && (live || state.series != null)) {
                     vm.userActive()
                     if (e.type == KeyEventType.KeyDown) {
                         if (e.nativeKeyEvent.repeatCount == 0) {
@@ -449,11 +443,17 @@ fun PlayerScreen(onExit: () -> Unit, vm: PlayerViewModel = hiltViewModel()) {
                             okHeld = false
                         } else if (okDown && !okHeld) {
                             okHeld = true
-                            panel = Panel.CHANNELS
-                            openControls(buttons.firstChannel)
+                            // Without a list to zap through there is nothing to choose from.
+                            if (live && vm.zapChannels.isEmpty()) openControls(buttons.play)
+                            else { panel = if (live) Panel.CHANNELS else Panel.EPISODES; openControls(buttons.firstCard) }
                         }
                     } else if (e.type == KeyEventType.KeyUp) {
-                        if (okDown && !okHeld) openControls(buttons.play)
+                        if (okDown && !okHeld) {
+                            // Pausing hands the keys to the controls, on play: OK again plays on.
+                            val pausing = !live && vm.player.playWhenReady
+                            if (!live) vm.togglePause()
+                            if (live || pausing) openControls(buttons.play) else overlayTick++
+                        }
                         okDown = false
                     }
                     return@onKeyEvent true
@@ -515,8 +515,8 @@ fun PlayerScreen(onExit: () -> Unit, vm: PlayerViewModel = hiltViewModel()) {
             surfaceType = SURFACE_TYPE_SURFACE_VIEW,
             modifier = Modifier.fillMaxSize().resizeWithContentScale(ContentScale.Fit, presentation.videoSizeDp),
         )
-        // The channel list stands on its own: the bar would peek out beside it.
-        val barShows = overlayVisible && state.error == null && panel != Panel.CHANNELS
+        // The cards stand on their own, over the whole picture.
+        val barShows = overlayVisible && state.error == null && !panel.isCards
         val lift = with(density) { if (barShows) barHeight.toDp() else 0.dp }
         SideEffect { CornerTurn.player(vm, first, lift) }
         DisposableEffect(vm) { onDispose { CornerTurn.playerGone(vm) } }
@@ -581,9 +581,10 @@ fun PlayerScreen(onExit: () -> Unit, vm: PlayerViewModel = hiltViewModel()) {
                 },
                 panel = panel,
                 // The info toggles in place; the channel list takes focus, on the channel playing.
-                onPanel = { p ->
+                onPanel = onPanel@{ p ->
+                    if (p == Panel.CHANNELS && vm.zapChannels.isEmpty()) return@onPanel
                     panel = if (panel == p) null else p
-                    if (p == Panel.CHANNELS) focusTarget = buttons.firstChannel
+                    if (p.isCards) focusTarget = buttons.firstCard
                 },
                 actions = BarActions(
                     back = { if (live) vm.replay() else vm.seekBy(-10_000) },
@@ -606,15 +607,27 @@ fun PlayerScreen(onExit: () -> Unit, vm: PlayerViewModel = hiltViewModel()) {
             )
         }
 
-        if (panel == Panel.CHANNELS) {
-            ChannelList(
+        AnimatedVisibility(visible = panel == Panel.CHANNELS, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.fillMaxSize()) {
+            val favorites by vm.favoriteChannels.collectAsStateWithLifecycle()
+            ChannelCarousel(
                 channels = vm.zapChannels,
                 current = vm.currentChannelIndex,
-                first = buttons.firstChannel,
+                favorites = favorites,
+                focus = buttons.firstCard,
                 load = vm::nowAndNext,
                 onPick = { i -> vm.tune(i); closeControls(); overlayTick++ },
-                // A long OK opened it: that OK's repeats and release must not tune in at once.
-                modifier = Modifier.align(Alignment.Center).ignoreHeldKey(),
+            )
+        }
+
+        AnimatedVisibility(visible = panel == Panel.EPISODES, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.fillMaxSize()) {
+            val positions by vm.episodePositions.collectAsStateWithLifecycle(emptyMap())
+            EpisodeCarousel(
+                series = state.series.orEmpty(),
+                episodes = vm.seriesEpisodes,
+                current = vm.currentEpisodeIndex,
+                positions = positions,
+                focus = buttons.firstCard,
+                onPick = { i -> vm.playEpisode(i); closeControls(); overlayTick++ },
             )
         }
 
@@ -663,7 +676,10 @@ internal fun Card.goesFirst(nextCounts: Boolean) = when (this) {
     Card.BREAK -> false
 }
 
-private enum class Panel { INFO, CHANNELS }
+private enum class Panel { INFO, CHANNELS, EPISODES }
+
+/** The cards that take the whole screen, without the bar. */
+private val Panel?.isCards get() = this == Panel.CHANNELS || this == Panel.EPISODES
 
 /** Focus can move inside this group but not out of it: a row of choices has edges, not exits. */
 private fun Modifier.stayIn() = focusProperties { onExit = { cancelFocusChange() } }.focusGroup()
@@ -695,9 +711,10 @@ private class ControlFocus {
     /** The selected entry of the open track list. */
     val firstChoice = FocusRequester()
     val info = FocusRequester()
-    val channels = FocusRequester()
-    /** The playing channel in the open channel list. */
-    val firstChannel = FocusRequester()
+    /** The button that opens the cards: the channel's logo, or a series' episodes. */
+    val cards = FocusRequester()
+    /** The cards, as a whole. */
+    val firstCard = FocusRequester()
 }
 
 private class BarActions(
@@ -895,11 +912,13 @@ private fun PlayerBar(
                 state.speed?.let { Text("$it× · Terug: gewoon verder", style = MaterialTheme.typography.bodyLarge, color = Live) }
                 Spacer(Modifier.weight(1f))
                 // The channel's logo opens the channel list, like NLZiet's.
-                if (live) ChannelButton(ChannelLogos.of(state.title, state.logoUrl), state.title, { onPanel(Panel.CHANNELS) }, Modifier.focusRequester(buttons.channels))
-                else if (state.nextCode != null) SecondaryButton("Volgende aflevering", actions.next, Modifier.focusRequester(buttons.next))
+                if (live) ChannelButton(ChannelLogos.of(state.title, state.logoUrl), state.title, { onPanel(Panel.CHANNELS) }, Modifier.focusRequester(buttons.cards))
+                else if (state.series != null) ControlButton(Icons.Filled.VideoLibrary, "Afleveringen", { onPanel(Panel.EPISODES) }, Modifier.focusRequester(buttons.cards))
+                if (state.nextCode != null) SecondaryButton("Volgende aflevering", actions.next, Modifier.focusRequester(buttons.next))
             }
             // Only the long OK can't be seen, so live says it.
-            else if (live) Hints(Hint(text = "Lang OK  Zenderlijst"))
+            else if (live) Hints(Hint(text = "Lang OK  Zenders"))
+            else if (state.series != null) Hints(Hint(text = "Lang OK  Afleveringen"))
         }
     }
 }
@@ -1209,51 +1228,6 @@ private fun VodInfoLines(info: nl.jordy.iptv.player.VodInfo) {
     )
     listOfNotNull(info.cast?.let { "Met $it" }, info.director?.let { "Regie $it" }).joinToString(" · ").ifEmpty { null }?.let {
         Text(it, style = MaterialTheme.typography.bodyMedium, color = TextSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
-    }
-}
-
-/** How many channels the list shows at once; Up/Down scroll through the rest. */
-private const val CHANNEL_ROWS = 8
-private val ChannelRowGap = 4.dp
-
-/**
- * The short channel list over the picture: the channels Up/Down zap through, with what's on, the
- * playing one focused. OK tunes in and closes it; Back closes it.
- */
-@Composable
-private fun ChannelList(
-    channels: List<nl.jordy.iptv.data.db.LiveChannelEntity>,
-    current: Int,
-    first: FocusRequester,
-    load: suspend (Int) -> Pair<EpgEntry?, EpgEntry?>,
-    onPick: (Int) -> Unit,
-    modifier: Modifier,
-) {
-    // The playing channel in the middle of the box, so there's as much to see above it as below.
-    val listState = rememberLazyListState(initialFirstVisibleItemIndex = (current - CHANNEL_ROWS / 2 + 1).coerceAtLeast(0))
-    LazyColumn(
-        state = listState,
-        // In the middle of the picture, see-through enough to keep watching behind it.
-        modifier = modifier.width(480.dp).height(ChannelTileHeight * CHANNEL_ROWS + ChannelRowGap * (CHANNEL_ROWS - 1) + 16.dp)
-            .popupPanel()
-            .padding(horizontal = 8.dp).stayIn(),
-        verticalArrangement = Arrangement.spacedBy(ChannelRowGap),
-        contentPadding = PaddingValues(vertical = 8.dp),
-    ) {
-        itemsIndexed(channels, key = { _, c -> c.streamId }) { i, c ->
-            val (now, _) = rememberNowAndNext(c.streamId, load)
-            ChannelTile(
-                name = c.name,
-                logoUrl = c.logoUrl,
-                onClick = { onPick(i) },
-                onLongClick = {},
-                modifier = if (i == current) Modifier.focusRequester(first) else Modifier,
-                number = i + 1,
-                now = now,
-                current = i == current,
-                container = Color.Transparent,
-            )
-        }
     }
 }
 

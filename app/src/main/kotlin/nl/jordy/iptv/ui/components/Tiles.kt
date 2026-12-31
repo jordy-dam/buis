@@ -192,12 +192,10 @@ fun PosterTile(
     }
 }
 
-/** A channel row's height; the list in the player counts with it. */
-val ChannelTileHeight = 48.dp
+private val ChannelTileHeight = 48.dp
 
 /**
- * A channel in a list: number, logo, name with what's on underneath, and at the end how long that still
- * takes. Fixed height on purpose: a row that grows on focus makes the whole list jump.
+ * A channel in a list: logo, name and quality. Fixed height on purpose: a row that grows on focus makes the whole list jump.
  */
 @Composable
 fun ChannelTile(
@@ -206,15 +204,9 @@ fun ChannelTile(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
-    number: Int? = null,
-    now: EpgEntry? = null,
-    /** The one that's playing: its name in the look's colour. */
-    current: Boolean = false,
     /** Best picture quality ("4K", "FHD"…), see [bestQuality]. */
     quality: String? = null,
     catchup: Boolean = false,
-    /** The row's own background; over the picture it's see-through, so only its box shades it. */
-    container: Color = RowSurface,
 ) {
     val logo = ChannelLogos.of(name, logoUrl)
     var noLogo by remember(logo) { mutableStateOf(logo == null) }
@@ -224,31 +216,20 @@ fun ChannelTile(
         modifier = modifier.fillMaxWidth().height(ChannelTileHeight).onMenuKey(onLongClick),
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
-        colors = Focus.bar(container),
+        colors = Focus.bar(),
         border = Focus.outline(),
     ) {
         Row(Modifier.fillMaxSize().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (number != null) {
-                Text("$number", style = MaterialTheme.typography.bodyMedium, color = TextSecondary, textAlign = TextAlign.End, modifier = Modifier.width(26.dp).padding(end = 4.dp))
-            }
             Box(Modifier.padding(horizontal = 8.dp).size(width = 52.dp, height = 28.dp), contentAlignment = Alignment.Center) {
                 if (noLogo) Text(name.take(2).uppercase(), style = MaterialTheme.typography.labelLarge, color = TextSecondary)
                 else AsyncImage(model = logo, contentDescription = null, contentScale = ContentScale.Fit, onError = { noLogo = true }, modifier = Modifier.fillMaxSize())
             }
             Column(Modifier.weight(1f).padding(start = 4.dp, end = 12.dp)) {
-                Text(name, style = MaterialTheme.typography.titleMedium, color = if (current) BrandText else TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (now != null) Text(now.title, style = MaterialTheme.typography.bodyMedium, color = TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(name, style = MaterialTheme.typography.titleMedium, color = TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             // Terugkijken: the programme can be watched from its start.
             if (catchup) androidx.tv.material3.Icon(Icons.Filled.History, contentDescription = "Terugkijken", tint = TextSecondary, modifier = Modifier.padding(end = 6.dp).size(18.dp))
             if (quality != null) TagLabel(quality)
-            if (now != null) Column(Modifier.width(76.dp), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                val left = ((now.stop - System.currentTimeMillis() / 1000) / 60).coerceAtLeast(0)
-                Text(if (left >= 60) "nog ${left / 60} u ${left % 60}" else "nog $left min", style = MaterialTheme.typography.bodyMedium, color = TextSecondary, maxLines = 1)
-                Box(Modifier.fillMaxWidth().height(2.dp).background(TextPrimary.copy(alpha = 0.15f))) {
-                    Box(Modifier.fillMaxWidth(now.progress()).height(2.dp).background(Live))
-                }
-            }
         }
     }
 }

@@ -417,3 +417,13 @@ Follow-up (same day, Jordy: "dan blijft tv bij mekaar"): no row of its own after
 ## 2026-12-30 — A small arc at Instellingen while BUIS refreshes (BUIS Vibe)
 **Decision:** a small turning arc on the corner of the Instellingen icon in the rail, only while the catalog or the guide is really being fetched (`CatalogSync.running`, `EpgGuide.status`). Not while the catalog waits for the player to close, and not for film details, which trickle in for hours.
 **Why:** Jordy asked for a small, smart indicator that it's syncing. In the rail it is never over a programme, and the details ("Bijgewerkt …") are behind that same icon.
+
+## 2026-12-31 — Long OK shows the channels as cards (BUIS Vibe)
+**Decision:** a long OK in live (and the channel's logo in the bar) opens `ChannelCarousel` instead of the list: the playing channel's card in the middle, its neighbours smaller and darker beside it, what's on in words above, over the dimmed picture. Left/Right go round like zapping, OK tunes in, Back closes. The light around the middle card has the colour of its picture, as elsewhere.
+**Why:** Jordy asked for it with a picture of the VibeTV reference (`docs/reference/vibetv_iptv_app.tsx`), in BUIS's own style. No arrow buttons (the remote has them), no "LIVE" badge (everything here is live).
+**Costs:** five channels in sight instead of eight, so a far channel takes longer; Live TV and Zoeken are for that.
+
+## 2026-12-31 — Long OK on an episode shows the series' episodes as cards (BUIS Vibe)
+**Decision:** while an episode plays, a long OK (or the new "Afleveringen" button in the bar) opens `EpisodeCarousel`, the same cards as the channels (`CardCarousel` is shared). Left/Right run through all episodes and on into the next season, stopping at both ends; Down is the next season, Up the previous, landing on its first episode or on the one playing. OK plays it, resuming where it was left.
+**Why:** Jordy: "zelfde concept" for seasons and episodes. On the series' page long OK already marks an episode seen, so that stays as it is.
+**Costs:** a short OK on an episode pauses on release instead of on press, or a long one couldn't be told apart. Films still pause on press.

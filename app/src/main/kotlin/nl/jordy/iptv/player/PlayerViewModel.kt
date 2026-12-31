@@ -53,6 +53,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
@@ -429,11 +430,14 @@ class PlayerViewModel @Inject constructor(
         }
     }
 
-    /** The channels Up/Down zap through, for the player's channel list. */
+    /** In one of the guides: the heart on the channel cards. */
+    val favoriteChannels = guides.channelIds.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
+
+    /** The channels Up/Down zap through, for the player's channel cards. */
     val zapChannels: List<LiveChannelEntity> get() = channels
     val currentChannelIndex: Int get() = channelIndex
 
-    /** A channel picked in the player's channel list. */
+    /** A channel picked from the player's channel cards. */
     fun tune(index: Int) {
         val ch = channels.getOrNull(index) ?: return
         if (index == channelIndex) return
@@ -827,6 +831,18 @@ class PlayerViewModel @Inject constructor(
         sleepTimer?.activity(SystemClock.elapsedRealtime())
         unattended = 0
         if (_state.value.sleepSecondsLeft != null) _state.update { it.copy(sleepSecondsLeft = null) }
+    }
+
+    /** The series' episodes in order, for the player's episode cards; empty for a film or live. */
+    val seriesEpisodes: List<EpisodeEntity> get() = episodes
+    val currentEpisodeIndex: Int get() = episodes.indexOfFirst { it.episodeId == vodId }
+    /** How far each episode was watched. */
+    val episodePositions = library.positions(ContentType.SERIES).map { list -> list.associateBy { it.itemId } }
+
+    /** An episode picked from the cards; the one already on just plays on. */
+    fun playEpisode(index: Int) {
+        val e = episodes.getOrNull(index) ?: return
+        if (e.episodeId == vodId) player.play() else startEpisode(e)
     }
 
     fun playNextNow() {
