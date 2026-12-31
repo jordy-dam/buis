@@ -59,11 +59,14 @@ import kotlinx.coroutines.launch
 import nl.jordy.iptv.data.db.AppDatabase
 import nl.jordy.iptv.data.db.FavoriteEntity
 import nl.jordy.iptv.data.db.GuideChannelEntity
+import nl.jordy.iptv.data.db.ShowAiringRow
 import nl.jordy.iptv.data.repo.EpgRepository
 import nl.jordy.iptv.data.repo.FilmSeriesOrder
 import nl.jordy.iptv.data.repo.Guide
 import nl.jordy.iptv.data.repo.GuideRepository
 import nl.jordy.iptv.data.repo.LibraryRepository
+import nl.jordy.iptv.data.repo.Show
+import nl.jordy.iptv.data.repo.ShowRepository
 import nl.jordy.iptv.data.xtream.ContentType
 import nl.jordy.iptv.data.xtream.NameParser
 import nl.jordy.iptv.ui.PlayerRoute
@@ -96,14 +99,20 @@ private const val COLUMNS = 5
 sealed interface FavoritesEntry {
     data class OfGuide(val id: Long) : FavoritesEntry
     data class OfType(val type: ContentType) : FavoritesEntry
+    data object OfShows : FavoritesEntry
 }
 
-data class FavoritesState(val guides: List<Guide>, val movies: List<FavoriteEntity>, val series: List<FavoriteEntity>) {
+data class FavoritesState(val guides: List<Guide>, val movies: List<FavoriteEntity>, val series: List<FavoriteEntity>, val shows: List<Show> = emptyList()) {
     val entries: List<FavoritesEntry> = guides.map { FavoritesEntry.OfGuide(it.id) } +
         listOfNotNull(
+            // Always there, also empty: it says how to fill it.
+            FavoritesEntry.OfShows,
             FavoritesEntry.OfType(ContentType.MOVIE).takeIf { movies.isNotEmpty() },
             FavoritesEntry.OfType(ContentType.SERIES).takeIf { series.isNotEmpty() },
         )
+
+    /** What opens first: a guide, else what has something in it. */
+    fun first(): FavoritesEntry? = entries.firstOrNull { it != FavoritesEntry.OfShows || shows.isNotEmpty() } ?: entries.firstOrNull()
 }
 
 @HiltViewModel
@@ -115,6 +124,7 @@ class FavoritesViewModel @Inject constructor(
     private val texts: PosterTexts,
     private val channelTexts: ChannelTexts,
     private val series: FilmSeriesOrder,
+    private val programmes: ShowRepository,
 ) : ViewModel() {
     suspend fun spotlight(f: FavoriteEntity) = texts.byId(f.itemId, f.type == ContentType.SERIES, NameParser.parse(f.name).title, f.imageUrl)
     suspend fun spotlight(c: GuideChannelEntity) = channelTexts.channel(c.streamId, NameParser.parse(c.name).title, c.logoUrl, nextFirst = true)
@@ -134,8 +144,8 @@ class FavoritesViewModel @Inject constructor(
         for (fetch in listOf(false, true)) emit(series.order(movies, fetch, { it.itemId }, { it.name }, { null }) to shows)
     }
 
-    val state = combine(guides.guides, favorites) { g, (movies, shows) ->
-        FavoritesState(g, movies, shows)
+    val state = combine(guides.guides, favorites, programmes.shows) { g, (movies, shows), p ->
+        FavoritesState(g, movies, shows, p)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     private val picked = MutableStateFlow<FavoritesEntry?>(null)
@@ -144,13 +154,17 @@ class FavoritesViewModel @Inject constructor(
     val lastGuide = MutableStateFlow<Long?>(null)
 
     /** The list that's shown: the one last picked while it still exists, else the first. */
-    val selected = combine(picked, state) { p, s -> p?.takeIf { s?.entries?.contains(it) == true } ?: s?.entries?.firstOrNull() }
+    val selected = combine(picked, state) { p, s -> p?.takeIf { s?.entries?.contains(it) == true } ?: s?.first() }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     fun select(e: FavoritesEntry) {
         picked.value = e
         if (e is FavoritesEntry.OfGuide) lastGuide.value = e.id
     }
+
+    suspend fun seriesOf(s: Show) = programmes.series(s)
+    fun seen(s: Show, start: Long) = viewModelScope.launch { programmes.seen(s.key, start) }
+    fun unfollow(s: Show) = viewModelScope.launch { programmes.remove(s.key) }
 
     fun rename(g: Guide, name: String) = viewModelScope.launch { guides.rename(g.id, name) }
     fun delete(g: Guide) = viewModelScope.launch { guides.delete(g.id) }
@@ -169,7 +183,7 @@ internal fun moveBy(key: Key): Int? = when (key) {
 }
 
 /**
- * Live TV, but with what's yours: the profile's guides, then its favourite films and series, as filters above the cards.
+ * Live TV, but with what's yours: the profile's guides, the programmes it follows, then its favourite films and series, as filters above the cards.
  * OK on the guide once more folds out the
  * others and "+ Nieuwe gids", which goes to Live TV to tick channels.
  * Holding OK on a guide changes its channels or name or deletes it, on a channel
@@ -214,10 +228,25 @@ fun FavoritesScreen(
     val lastGuide by vm.lastGuide.collectAsStateWithLifecycle()
     val shownGuide = guide ?: s.guides.firstOrNull { it.id == lastGuide } ?: s.guides.firstOrNull()
     val type = (selected as? FavoritesEntry.OfType)?.type
+    val shows = if (selected == FavoritesEntry.OfShows) s.shows else emptyList()
+    // By key: the card's episodes change while its window is open.
+    var openShow by remember { mutableStateOf<String?>(null) }
     val titles = when (type) { ContentType.MOVIE -> s.movies; ContentType.SERIES -> s.series; else -> emptyList() }
     fun play(c: GuideChannelEntity, fromStart: Boolean = false) {
         vm.focusMemory.opened("channel/${c.streamId}")
         onPlay(PlayerRoute(PlayerRoute.Kind.LIVE, c.streamId, c.name, categoryId = PlayerRoute.guideCategory(c.guideId), fromStart = fromStart))
+    }
+
+    fun play(show: Show, a: ShowAiringRow, fromStart: Boolean) {
+        vm.focusMemory.opened("show/${show.key}")
+        if (fromStart) vm.seen(show, a.airing.start)
+        val over = a.airing.stop <= System.currentTimeMillis() / 1000
+        onPlay(
+            PlayerRoute(
+                PlayerRoute.Kind.LIVE, a.airing.streamId, a.channelName, categoryId = a.categoryId, fromStart = fromStart,
+                catchupStart = if (over) a.airing.start else 0, catchupStop = if (over) a.airing.stop else 0, catchupTitle = if (over) a.airing.title else "", episodeOnly = over,
+            ),
+        )
     }
 
     // Another list starts at the top; coming back from the player keeps the place.
@@ -228,23 +257,26 @@ fun FavoritesScreen(
         val spotlight = LocalSpotlight.current
         val channel = guide?.channels?.firstOrNull()
         val title = titles.firstOrNull()
-        LaunchedEffect(selected, channel?.streamId, title?.itemId) {
+        val show = shows.firstOrNull()
+        LaunchedEffect(selected, channel?.streamId, title?.itemId, show?.key) {
             when {
                 gridHasFocus || vm.focusMemory.waiting -> Unit
                 channel != null -> spotlight.show("channel/${channel.streamId}") { vm.spotlight(channel) }
                 title != null -> spotlight.show("${title.type}/${title.itemId}") { vm.spotlight(title) }
+                show != null -> spotlight.show("show/${show.key}") { show.spotlight() }
                 else -> spotlight.clear()
             }
         }
-        SpotlightText(spotlight.current ?: Spotlight("list", guide?.name ?: "Favorieten"))
+        SpotlightText(spotlight.current ?: Spotlight("list", guide?.name ?: if (selected == FavoritesEntry.OfShows) "Programma's" else "Favorieten"))
         Row(verticalAlignment = Alignment.CenterVertically) {
             ListChips(s, shownGuide, button, selected, vm::select, openGuide, onNew = { onPickChannels(null) }, Modifier.weight(1f).focusRequester(chips))
             Text(
                 when {
                     moving != null -> "Pijltjes: verplaatsen · OK: klaar"
-                    gridHasFocus -> if (guide != null) "OK vasthouden: opties" else "OK vasthouden: weghalen"
+                    gridHasFocus -> if (guide != null) "OK vasthouden: opties" else if (shows.isNotEmpty()) "OK: afleveringen" else "OK vasthouden: weghalen"
                     guide != null -> if (guide.channels.size == 1) "1 zender" else "${guide.channels.size} zenders"
                     type != null -> titleCount(titles.size)
+                    shows.isNotEmpty() -> if (shows.size == 1) "1 programma" else "${shows.size} programma's"
                     else -> ""
                 },
                 style = MaterialTheme.typography.labelLarge.copy(shadow = OverPicture), color = if (moving != null) BrandText else TextSecondary, modifier = Modifier.padding(horizontal = 16.dp),
@@ -252,6 +284,7 @@ fun FavoritesScreen(
         }
         when {
             selected == null -> Hint("Nog geen favorieten. Maak een gids met je eigen zenders, of houd OK ingedrukt op een film of serie.")
+            selected == FavoritesEntry.OfShows && shows.isEmpty() -> Hint("Nog geen programma's. Open de Tijdlijn van je gids, houd OK ingedrukt op een programma en kies Programma volgen. Hier zie je dan wanneer het komt en wat je kunt terugkijken.")
             guide != null && guide.channels.isEmpty() -> Hint("${guide.name} is nog leeg. Houd OK ingedrukt op ${guide.name} hierboven en kies Zenders kiezen.")
         }
         // The channel being moved stays in view, with the row above it.
@@ -291,6 +324,20 @@ fun FavoritesScreen(
                         }
                         .returnsFrom(vm.focusMemory, "channel/${c.streamId}")
                         .spot("channel/${c.streamId}", now?.imageUrl ?: ChannelLogos.of(name, c.logoUrl)) { vm.spotlight(c) },
+                )
+            }
+            items(shows, key = { "show/${it.key}" }) { p ->
+                ChannelCard(
+                    name = p.face?.let { NameParser.parse(it.channelName).title }.orEmpty(),
+                    providerLogo = p.face?.logoUrl,
+                    line = p.title,
+                    progress = null,
+                    imageUrl = p.imageUrl,
+                    note = p.note(),
+                    onClick = { openShow = p.key },
+                    onLongClick = { openShow = p.key },
+                    modifier = Modifier.fillMaxWidth().returnsFrom(vm.focusMemory, "show/${p.key}")
+                        .spot("show/${p.key}", p.imageUrl ?: p.face?.let { ChannelLogos.of(NameParser.parse(it.channelName).title, it.logoUrl) }) { p.spotlight() },
                 )
             }
             items(titles, key = { "${it.type}/${it.itemId}" }) { f ->
@@ -333,6 +380,17 @@ fun FavoritesScreen(
             onDismiss = { optionsFor = null },
         )
     }
+    openShow?.let { key ->
+        val show = s.shows.firstOrNull { it.key == key } ?: return@let
+        val series by produceState<Int?>(null, key) { value = vm.seriesOf(show) }
+        ShowDialog(
+            show, hasSeries = series != null,
+            onPlay = { a, fromStart -> openShow = null; play(show, a, fromStart) },
+            onSeries = { series?.let { openShow = null; vm.focusMemory.opened("show/$key"); onOpenSeries(it) } },
+            onUnfollow = { openShow = null; runCatching { chips.requestFocus() }; vm.unfollow(show) },
+            onDismiss = { openShow = null },
+        )
+    }
     GuideButtonDialogs(
         button, s.guides, guide?.id,
         onPick = { vm.select(FavoritesEntry.OfGuide(it.id)) },
@@ -343,7 +401,7 @@ fun FavoritesScreen(
     )
 }
 
-/** "Mijn gids ▾ · Tijdlijn · Films · Series", see [guideButton]. */
+/** "Mijn gids ▾ · Tijdlijn · Programma's · Films · Series", see [guideButton]. */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
 private fun ListChips(s: FavoritesState, guide: Guide?, button: GuideButtonState, selected: FavoritesEntry?, onPick: (FavoritesEntry) -> Unit, onOpenGuide: (Long) -> Unit, onNew: () -> Unit, modifier: Modifier) {
@@ -356,6 +414,7 @@ private fun ListChips(s: FavoritesState, guide: Guide?, button: GuideButtonState
         fun on(e: FavoritesEntry) = if (e == selected) Modifier.focusRequester(on) else Modifier
         val picked = selected is FavoritesEntry.OfGuide
         guideButton(button, guide, picked, if (picked || selected == null) Modifier.focusRequester(on) else Modifier, { onPick(FavoritesEntry.OfGuide(it.id)) }, onOpenGuide, onNew, timeline = picked)
+        item(key = "shows") { Chip("Programma's", selected == FavoritesEntry.OfShows, on(FavoritesEntry.OfShows)) { onPick(FavoritesEntry.OfShows) } }
         items(s.entries.filterIsInstance<FavoritesEntry.OfType>(), key = { "$it" }) { e ->
             Chip(if (e.type == ContentType.MOVIE) "Films" else "Series", e == selected, on(e)) { onPick(e) }
         }

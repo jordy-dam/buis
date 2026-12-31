@@ -343,8 +343,8 @@ fun PlayerScreen(onExit: () -> Unit, /** Another film takes this one's place. */
     }
 
     BackHandler { vm.saveNow(); onExit() }
-    // Watching from the start: Back returns to the channel live, a second Back leaves.
-    BackHandler(enabled = state.catchup != null) { vm.backToLive(); overlayTick++ }
+    // Watching from the start: Back returns to the channel live, a second Back leaves; an episode from Programma's leaves at once.
+    BackHandler(enabled = state.catchup != null && !vm.playsEpisode) { vm.backToLive(); overlayTick++ }
     // Declared later, so it wins while the card shows: Back stops the countdown, not the episode.
     BackHandler(enabled = state.nextUp != null) { vm.dismissNextUp() }
     // Back on the break card: no break this time, play on.

@@ -20,6 +20,7 @@ import nl.jordy.iptv.data.db.EpgInfoEntity
 import nl.jordy.iptv.data.db.EpgProgrammeEntity
 import nl.jordy.iptv.data.db.LiveGuideRow
 import nl.jordy.iptv.data.profile.ProfileRepository
+import nl.jordy.iptv.data.repo.ShowRepository
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.xmlpull.v1.XmlPullParser
@@ -167,6 +168,7 @@ class EpgGuide @Inject constructor(
     private val credentials: CredentialStore,
     private val db: AppDatabase,
     private val profiles: ProfileRepository,
+    private val shows: ShowRepository,
 ) {
     sealed interface Status {
         data object Idle : Status
@@ -250,6 +252,8 @@ class EpgGuide @Inject constructor(
             channels.chunked(500).forEach { dao.insertChannels(it) }
             dao.upsertInfo(EpgInfoEntity(refreshedAt = System.currentTimeMillis(), streams = channels.size))
         }
+        // The next guide drops what was on before: followed programmes keep theirs, for as long as they can be watched.
+        runCatching { shows.record() }.onFailure { Log.w(TAG, "shows: $it") }
     }
 
     /**

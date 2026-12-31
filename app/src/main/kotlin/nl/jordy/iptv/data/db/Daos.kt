@@ -484,6 +484,62 @@ interface FollowDao {
     suspend fun matches(profileId: Long, from: Long, until: Long, hideAdult: Boolean): List<FollowMatchRow>
 }
 
+/** A guide programme on one of the channels that show it. */
+data class ShowProgrammeRow(@Embedded val programme: EpgProgrammeEntity, val streamId: Int, val archiveDays: Int, val catchup: Boolean)
+
+data class SeriesNameRow(val seriesId: Int, val name: String, val country: String?)
+
+/** An airing with its channel as the catalog has it now. */
+data class ShowAiringRow(
+    @Embedded val airing: ShowAiringEntity,
+    val channelName: String,
+    val categoryId: String,
+    val archiveDays: Int,
+    val catchup: Boolean,
+    val logoUrl: String?,
+) {
+    val hasArchive get() = archiveDays > 0 || catchup
+}
+
+/** Followed programmes per profile, and their airings (shared). */
+@Dao
+interface ShowDao {
+    @Upsert suspend fun upsert(item: FollowedShowEntity)
+    @Query("DELETE FROM followed_show WHERE profileId = :profileId AND showKey = :key") suspend fun delete(profileId: Long, key: String)
+    @Query("SELECT * FROM followed_show WHERE profileId = :profileId ORDER BY addedAt") fun observe(profileId: Long): Flow<List<FollowedShowEntity>>
+    @Query("SELECT DISTINCT showKey FROM followed_show") suspend fun keys(): List<String>
+    @Query("UPDATE followed_show SET seenUntil = MAX(seenUntil, :start) WHERE profileId = :profileId AND showKey = :key")
+    suspend fun seen(profileId: Long, key: String, start: Long)
+
+    @Query("SELECT DISTINCT title FROM epg_programme") suspend fun guideTitles(): List<String>
+    @Query("SELECT DISTINCT streamId FROM epg_channel") suspend fun guideStreams(): List<Int>
+    @Query(
+        "SELECT p.*, l.streamId AS streamId, l.archiveDays AS archiveDays, l.catchup AS catchup FROM epg_programme p " +
+            "JOIN epg_channel c ON c.channelId = p.channelId JOIN live_channel l ON l.streamId = c.streamId " +
+            "WHERE p.title IN (:titles) ORDER BY p.start, l.sortIndex",
+    )
+    suspend fun programmes(titles: List<String>): List<ShowProgrammeRow>
+
+    @Query("SELECT * FROM show_airing") suspend fun airings(): List<ShowAiringEntity>
+    @Query("DELETE FROM show_airing") suspend fun clearAirings()
+    @Upsert suspend fun upsertAirings(items: List<ShowAiringEntity>)
+
+    /** The profile's airings; one whose channel left the catalog is left out. */
+    @Query(
+        "SELECT a.*, l.name AS channelName, l.categoryId AS categoryId, l.archiveDays AS archiveDays, l.catchup AS catchup, l.logoUrl AS logoUrl " +
+            "FROM show_airing a JOIN followed_show f ON f.showKey = a.showKey AND f.profileId = :profileId " +
+            "JOIN live_channel l ON l.streamId = a.streamId GROUP BY a.showKey, a.start ORDER BY a.start",
+    )
+    fun observeAirings(profileId: Long): Flow<List<ShowAiringRow>>
+
+    /** Series whose name contains [word], to find a followed programme among them. */
+    @Query(
+        "SELECT s.seriesId AS seriesId, s.name AS name, c.country AS country FROM series s LEFT JOIN category c ON c.type = 'SERIES' AND c.id = s.categoryId " +
+            "WHERE s.name LIKE '%' || :word || '%' AND IFNULL(c.adult, 0) = 0 ORDER BY s.sortIndex",
+    )
+    suspend fun seriesLike(word: String): List<SeriesNameRow>
+}
+
 /** One-off reminders, per profile. */
 @Dao
 interface ReminderDao {

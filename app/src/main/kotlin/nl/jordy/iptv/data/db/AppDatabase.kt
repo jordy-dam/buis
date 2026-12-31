@@ -37,6 +37,8 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         WatchedFilmEntity::class,
         WatchedEpisodeEntity::class,
         WaitEntity::class,
+        FollowedShowEntity::class,
+        ShowAiringEntity::class,
     ],
     version = AppDatabase.VERSION,
     exportSchema = true,
@@ -106,6 +108,8 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         AutoMigration(from = 35, to = 36),
         // epg_programme.imageUrl: a picture per programme.
         AutoMigration(from = 36, to = 37, spec = AppDatabase.GuidePictures::class),
+        // "Programma's" under Favorieten: two new, empty tables.
+        AutoMigration(from = 37, to = 38),
     ],
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -126,6 +130,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun movieInfo(): MovieInfoDao
     abstract fun follows(): FollowDao
     abstract fun waits(): WaitDao
+    abstract fun shows(): ShowDao
     abstract fun reminders(): ReminderDao
     abstract fun calendars(): CalendarDao
     abstract fun watchLog(): WatchLogDao
@@ -204,7 +209,7 @@ abstract class AppDatabase : RoomDatabase() {
     }
 
     companion object {
-        const val VERSION = 37
+        const val VERSION = 38
 
         /**
          * Channels keep their "HD" badge from now on (HD and SD versions looked the same): the catalog

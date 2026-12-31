@@ -161,6 +161,8 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.produceState
 import nl.jordy.iptv.ui.home.whenLabel
 import nl.jordy.iptv.data.repo.FollowRepository
+import nl.jordy.iptv.data.repo.ShowRepository
+import nl.jordy.iptv.data.repo.Shows
 import androidx.compose.ui.Alignment
 
 @HiltViewModel
@@ -170,6 +172,7 @@ class LiveViewModel @Inject constructor(
     private val epg: EpgRepository,
     private val guides: GuideRepository,
     private val follows: FollowRepository,
+    private val shows: ShowRepository,
     channelLineup: ChannelLineup,
     private val channelTexts: ChannelTexts,
 ) : ViewModel() {
@@ -206,6 +209,7 @@ class LiveViewModel @Inject constructor(
     /** What's on a channel from now on, for the guide panel. */
     suspend fun guide(streamId: Int): List<EpgEntry> = epg.schedule(streamId)
 
+    val showKeys = shows.keys.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
     val followTerms = follows.terms.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val reminderKeys = follows.reminderKeys.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
@@ -217,11 +221,8 @@ class LiveViewModel @Inject constructor(
         )
     }
 
-    /** Long-press in the guide: follow every programme with this title (a [FollowEntity] term), or stop. */
-    fun toggleFollow(title: String) = viewModelScope.launch {
-        if (followTerms.value.any { it.equals(title, ignoreCase = true) }) follows.remove(followTerms.value.first { it.equals(title, ignoreCase = true) })
-        else follows.add(title)
-    }
+    /** Long-press in the guide: follow the programme with this title (a card under Favorieten › Programma's), or stop. */
+    fun toggleShow(title: String) = viewModelScope.launch { shows.toggle(title) }
 
     fun toggleShowAll() { showAll.value = !showAll.value }
 
@@ -503,15 +504,16 @@ fun LiveScreen(
     }
     guideFor?.let { ch ->
         val terms by vm.followTerms.collectAsStateWithLifecycle()
+        val showKeys by vm.showKeys.collectAsStateWithLifecycle()
         val reminders by vm.reminderKeys.collectAsStateWithLifecycle()
         GuidePanel(
             channel = ch,
             load = vm::guide,
-            followed = terms,
+            followed = { title -> terms.any { title.contains(it, ignoreCase = true) } || Shows.key(title) in showKeys },
             reminders = reminders,
             onWatch = { guideFor = null; play(ch) },
             onToggleReminder = { vm.toggleReminder(ch, it) },
-            onToggleFollow = vm::toggleFollow,
+            onToggleFollow = { vm.toggleShow(it) },
             onDismiss = { guideFor = null },
         )
     }
@@ -594,14 +596,14 @@ private const val PROVIDERS = "Per aanbieder"
 /**
  * One channel's guide on the right, from now on. The focused programme shows its description, so you
  * can see how the guide names things. OK on what's on now tunes in; OK on something later sets a
- * reminder for just that programme (OK again removes it). Long-press follows every programme with
- * that title, like a "Volgen" term. Back or Left closes.
+ * reminder for just that programme (OK again removes it). Long-press follows the programme (Favorieten ›
+ * Programma's). Back or Left closes.
  */
 @Composable
 private fun GuidePanel(
     channel: LiveChannelEntity,
     load: suspend (Int) -> List<EpgEntry>,
-    followed: List<String>,
+    followed: (String) -> Boolean,
     reminders: Set<String>,
     onWatch: () -> Unit,
     onToggleReminder: (EpgEntry) -> Unit,
@@ -622,7 +624,7 @@ private fun GuidePanel(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(channel.name, style = MaterialTheme.typography.headlineMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("OK: kijken, of een herinnering voor dit programma · lang indrukken: alles met deze titel volgen", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+                Text("OK: kijken, of een herinnering voor dit programma · lang indrukken: programma volgen", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
                 val list = programmes
                 when {
                     list == null -> Unit
@@ -637,7 +639,7 @@ private fun GuidePanel(
                                     p = p,
                                     time = fmt,
                                     reminded = "${channel.streamId}:${p.start}" in reminders,
-                                    follows = followed.any { p.title.contains(it, ignoreCase = true) },
+                                    follows = followed(p.title),
                                     onClick = { if (p.start <= System.currentTimeMillis() / 1000) onWatch() else onToggleReminder(p) },
                                     onLongClick = { onToggleFollow(p.title) },
                                     modifier = if (i == 0) Modifier.focusRequester(first) else Modifier,

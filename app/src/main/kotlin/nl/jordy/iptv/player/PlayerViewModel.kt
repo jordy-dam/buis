@@ -592,6 +592,9 @@ class PlayerViewModel @Inject constructor(
         }
     }
 
+    /** An episode picked from Programma's is playing: there's no live channel to go back to. */
+    val playsEpisode get() = route.episodeOnly && _state.value.catchup?.start == route.catchupStart
+
     /** Back while watching from the start: the channel live again. */
     fun backToLive() {
         val name = _state.value.title
@@ -615,7 +618,7 @@ class PlayerViewModel @Inject constructor(
 
     private fun handleError(error: PlaybackException) {
         if (isLive && _state.value.catchup != null) {
-            return showError("Terugkijken lukt niet voor dit programma. Druk op Terug voor live.")
+            return showError("Terugkijken lukt niet voor dit programma. Druk op Terug" + if (playsEpisode) "." else " voor live.")
         }
         if (isLive) {
             val failed = currentSource

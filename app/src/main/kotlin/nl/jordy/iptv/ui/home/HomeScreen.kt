@@ -64,6 +64,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import nl.jordy.iptv.data.db.AppDatabase
+import nl.jordy.iptv.data.db.GuideChannelEntity
 import nl.jordy.iptv.data.db.MovieEntity
 import nl.jordy.iptv.data.db.PlaybackPositionEntity
 import nl.jordy.iptv.data.profile.ProfileRepository
@@ -101,9 +102,11 @@ import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.Surface
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flow
+import nl.jordy.iptv.data.repo.ChannelMerge
 import nl.jordy.iptv.data.repo.FollowMatch
 import nl.jordy.iptv.data.repo.FollowMatches
 import nl.jordy.iptv.data.repo.FollowRepository
+import nl.jordy.iptv.data.repo.ShowRepository
 import nl.jordy.iptv.ui.components.Focus
 import nl.jordy.iptv.ui.components.PosterDetails
 import nl.jordy.iptv.ui.theme.Live
@@ -153,6 +156,7 @@ class HomeViewModel @Inject constructor(
     guides: GuideRepository,
     private val epg: EpgRepository,
     follows: FollowRepository,
+    shows: ShowRepository,
     taste: TasteRepository,
     private val texts: nl.jordy.iptv.ui.components.PosterTexts,
     private val channelTexts: nl.jordy.iptv.ui.components.ChannelTexts,
@@ -165,12 +169,12 @@ class HomeViewModel @Inject constructor(
     /** "Series voor jou": the same taste, over the series. */
     val seriesForYou = taste.suggestions(ContentType.SERIES).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    /** What the profile follows, on now and still to come: refreshed every minute and whenever a term changes. */
+    /** What the profile follows, on now and still to come: refreshed every minute and whenever a term or programme changes. */
     @OptIn(ExperimentalCoroutinesApi::class)
-    val upcoming = follows.terms.flatMapLatest {
+    val upcoming = combine(follows.terms, shows.keys) { t, k -> t to k }.flatMapLatest {
         flow {
             while (true) {
-                emit(FollowMatches.onAirAndLater(FollowMatches.nextPerTerm(follows.upcoming()).take(ROW_SIZE), System.currentTimeMillis() / 1000))
+                emit(FollowMatches.onAirAndLater(FollowMatches.nextPerTerm(FollowMatches.merge(shows.upcoming(), follows.upcoming())).take(ROW_SIZE), System.currentTimeMillis() / 1000))
                 delay(60_000)
             }
         }
@@ -326,9 +330,9 @@ fun HomeScreen(onPlay: (PlayerRoute) -> Unit, onOpenMovie: (Int) -> Unit, onOpen
     // A channel in two guides shows once; zapping goes through the first.
     val guideChannels = s.guides.flatMap { g -> g.channels.map { g to it } }.distinctBy { it.second.streamId }
         // A followed programme on one of them: that channel first, instead of the programme twice.
-        .let { all -> followed.first.map { it.streamId }.let { on -> all.sortedBy { it.second.streamId !in on } } }
+        .sortedBy { (_, c) -> followed.first.none { it.isOn(c) } }
     // Only a few of what's on now, what they follow first: the whole list is at Live TV and Favorieten.
-    val onAir = followed.first.filter { m -> guideChannels.none { it.second.streamId == m.streamId } }.take(ON_NOW)
+    val onAir = followed.first.filter { m -> guideChannels.none { m.isOn(it.second) } }.take(ON_NOW)
     val channels = guideChannels.take(ON_NOW - onAir.size)
     var hasFocus by remember { mutableStateOf(false) }
     val onTv = onAir.isNotEmpty() || channels.isNotEmpty() || later.isNotEmpty()
@@ -502,6 +506,9 @@ private fun StartingRow(first: Any?, gap: Dp, align: Alignment.Vertical = Alignm
         content = content,
     )
 }
+
+/** By name too: a guide may hold another copy of the channel than the one with the archive. */
+private fun FollowMatch.isOn(c: GuideChannelEntity) = c.streamId == streamId || ChannelMerge.key(c.name) == ChannelMerge.key(channelName)
 
 /** A followed programme, as a channel's card with the time in front. OK tunes in. */
 @Composable

@@ -43,6 +43,8 @@ data class PlayerRoute(
     val catchupStart: Long = 0,
     val catchupStop: Long = 0,
     val catchupTitle: String = "",
+    /** [catchupStart] was picked as an episode (Programma's): Back leads to its card, not to the channel live. */
+    val episodeOnly: Boolean = false,
 ) {
     enum class Kind { LIVE, MOVIE, EPISODE }
 

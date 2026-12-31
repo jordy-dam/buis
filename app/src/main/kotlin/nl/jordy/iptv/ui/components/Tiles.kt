@@ -244,7 +244,7 @@ private val FACES = BiasAlignment(0f, -0.6f)
  * corner. Without one the logo stands large on its own strongest colour.
  */
 @Composable
-fun ChannelCard(name: String, providerLogo: String?, line: String?, progress: Float?, onClick: () -> Unit, modifier: Modifier = Modifier, /** Of the programme, from the guide. */ imageUrl: String? = null, /** "Morgen 15:00", for a programme that isn't on yet. */ time: String? = null, favorite: Boolean = false, /** While picking channels for a guide: ticked or not. */ checked: Boolean = false, onLongClick: (() -> Unit)? = null) {
+fun ChannelCard(name: String, providerLogo: String?, line: String?, progress: Float?, onClick: () -> Unit, modifier: Modifier = Modifier, /** Of the programme, from the guide. */ imageUrl: String? = null, /** "Morgen 15:00", for a programme that isn't on yet. */ time: String? = null, favorite: Boolean = false, /** While picking channels for a guide: ticked or not. */ checked: Boolean = false, onLongClick: (() -> Unit)? = null, /** A line of its own above the last one: "Nu", "Nieuw · gisteren". */ note: String? = null) {
     val context = LocalContext.current
     val logoUrl = ChannelLogos.of(name, providerLogo)
     // Addresses that no longer work: the logo instead of the picture, the name instead of the logo.
@@ -276,6 +276,12 @@ fun ChannelCard(name: String, providerLogo: String?, line: String?, progress: Fl
                     model = logoUrl, contentDescription = name, contentScale = ContentScale.Fit, onError = { noLogo = true },
                     modifier = if (noPicture) Modifier.align(Alignment.TopCenter).padding(top = 10.dp).height(32.dp).width(92.dp)
                     else Modifier.align(Alignment.TopStart).padding(6.dp).height(18.dp).widthIn(max = 44.dp),
+                )
+            }
+            note?.let {
+                Text(
+                    it, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium, color = Live, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.align(Alignment.BottomStart).padding(start = 8.dp, end = 8.dp, bottom = 26.dp),
                 )
             }
             Text(

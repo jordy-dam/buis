@@ -90,6 +90,8 @@ import nl.jordy.iptv.data.db.LiveChannelEntity
 import nl.jordy.iptv.data.db.ReminderEntity
 import nl.jordy.iptv.data.repo.EpgRepository
 import nl.jordy.iptv.data.repo.FollowRepository
+import nl.jordy.iptv.data.repo.ShowRepository
+import nl.jordy.iptv.data.repo.Shows
 import nl.jordy.iptv.data.repo.GuideRepository
 import nl.jordy.iptv.data.xtream.EpgEntry
 import nl.jordy.iptv.data.xtream.NameParser
@@ -125,6 +127,7 @@ class TvGuideViewModel @Inject constructor(
     private val epg: EpgRepository,
     private val db: AppDatabase,
     private val follows: FollowRepository,
+    private val shows: ShowRepository,
 ) : ViewModel() {
     val guideId = savedState.toRoute<TvGuideRoute>().guideId
 
@@ -134,7 +137,7 @@ class TvGuideViewModel @Inject constructor(
 
     val state = MutableStateFlow<TvGuideState?>(null)
     val reminderKeys = follows.reminderKeys.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
-    val followTerms = follows.terms.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val showKeys = shows.keys.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
 
     init {
         viewModelScope.launch { load(from + STEP) }
@@ -168,11 +171,8 @@ class TvGuideViewModel @Inject constructor(
         )
     }
 
-    /** Follow every programme with this title (a Volgen term), or stop. */
-    fun toggleFollow(title: String) = viewModelScope.launch {
-        val term = followTerms.value.firstOrNull { it.equals(title, ignoreCase = true) }
-        if (term != null) follows.remove(term) else follows.add(title)
-    }
+    /** Follow the programme with this title (a card under Favorieten › Programma's), or stop. */
+    fun toggleShow(title: String) = viewModelScope.launch { shows.toggle(title) }
 
     private companion object {
         const val STEP = 7 * 3600L
@@ -189,11 +189,13 @@ private const val DP_PER_MINUTE = 5f
 /** Blocks this far outside the visible stretch stay composed, so a scroll animation never shows holes. */
 private const val MARGIN = 2 * 3600L
 
-/** What OK on a programme that isn't on now opens. */
+/** What OK on a programme that isn't on now opens, and holding OK on any. */
 private sealed interface Ask {
     val channel: GridChannel
     val programme: EpgEntry
     data class Past(override val channel: GridChannel, override val programme: EpgEntry) : Ask
+    /** Only by holding OK: a press plays the channel. */
+    data class Now(override val channel: GridChannel, override val programme: EpgEntry) : Ask
     data class Future(override val channel: GridChannel, override val programme: EpgEntry) : Ask
 }
 
@@ -203,25 +205,26 @@ private sealed interface Ask {
  * that moves its own focus: Up/Down changes channel at the same time, Left/Right goes programme by
  * programme, so focus can't wander off into the channel column or the header. OK on what's on now
  * plays the channel (zapping through this guide); on something past offers "Vanaf begin" where the
- * channel keeps an archive, on something later a reminder. Back leaves.
+ * channel keeps an archive, on something later a reminder. Holding OK opens those windows for any
+ * programme, to follow it. Back leaves.
  */
 @Composable
 fun TvGuideScreen(onPlay: (PlayerRoute) -> Unit, vm: TvGuideViewModel = hiltViewModel()) {
     val loaded by vm.state.collectAsStateWithLifecycle()
     val reminders by vm.reminderKeys.collectAsStateWithLifecycle()
-    val terms by vm.followTerms.collectAsStateWithLifecycle()
+    val showKeys by vm.showKeys.collectAsStateWithLifecycle()
     val s = loaded
     Box(Modifier.fillMaxSize().padding(start = SafeArea, end = SafeArea, top = 32.dp)) {
         when {
             s == null -> Text("Gids laden…", style = MaterialTheme.typography.bodyLarge, color = TextSecondary)
             s.channels.isEmpty() -> Text("Deze gids heeft nog geen zenders.", style = MaterialTheme.typography.bodyLarge, color = TextSecondary)
-            else -> Grid(s, reminders, terms, onPlay, vm)
+            else -> Grid(s, reminders, showKeys, onPlay, vm)
         }
     }
 }
 
 @Composable
-private fun Grid(s: TvGuideState, reminders: Set<String>, terms: List<String>, onPlay: (PlayerRoute) -> Unit, vm: TvGuideViewModel) {
+private fun Grid(s: TvGuideState, reminders: Set<String>, showKeys: Set<String>, onPlay: (PlayerRoute) -> Unit, vm: TvGuideViewModel) {
     val nowSec by produceState(System.currentTimeMillis() / 1000) {
         while (true) {
             delay(30_000)
@@ -235,6 +238,8 @@ private fun Grid(s: TvGuideState, reminders: Set<String>, terms: List<String>, o
     var anchor by rememberSaveable { mutableLongStateOf(startNow) }
     var viewStart by rememberSaveable { mutableLongStateOf(maxOf(s.from, GuideGrid.floorHalfHour(startNow) - GuideGrid.HALF_HOUR)) }
     var ask by remember { mutableStateOf<Ask?>(null) }
+    // OK is being held and has opened its window: letting go does nothing more.
+    var okHeld by remember { mutableStateOf(false) }
     val gridFocus = remember { FocusRequester() }
     val list = rememberLazyListState()
     val density = LocalDensity.current
@@ -269,12 +274,13 @@ private fun Grid(s: TvGuideState, reminders: Set<String>, terms: List<String>, o
             if (moveAnchor) anchor = maxOf(b.start, viewStart)
         }
 
-        fun open(c: GridChannel, b: Block) {
+        fun open(c: GridChannel, b: Block, held: Boolean = false) {
             val p = b.programme
             val live = PlayerRoute(PlayerRoute.Kind.LIVE, c.streamId, c.name, categoryId = PlayerRoute.guideCategory(vm.guideId))
             val now = System.currentTimeMillis() / 1000
             when {
-                p == null || now in p.start until p.stop -> onPlay(live)
+                p == null -> if (!held) onPlay(live)
+                now in p.start until p.stop -> if (held) ask = Ask.Now(c, p) else onPlay(live)
                 p.stop <= now -> ask = Ask.Past(c, p)
                 else -> ask = Ask.Future(c, p)
             }
@@ -298,7 +304,10 @@ private fun Grid(s: TvGuideState, reminders: Set<String>, terms: List<String>, o
                     }
                     // On release, so the dialog it may open doesn't get the key-up as a click.
                     KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
-                        if (!down) s.rows[row].getOrNull(at)?.let { open(s.channels[row], it) }
+                        if (down) {
+                            if (e.nativeKeyEvent.repeatCount == 0) okHeld = false
+                            else if (!okHeld) { okHeld = true; s.rows[row].getOrNull(at)?.let { open(s.channels[row], it, held = true) } }
+                        } else if (!okHeld) s.rows[row].getOrNull(at)?.let { open(s.channels[row], it) }
                         true
                     }
                     else -> false
@@ -341,9 +350,19 @@ private fun Grid(s: TvGuideState, reminders: Set<String>, terms: List<String>, o
 
     ask?.let { a ->
         val p = a.programme
+        val followed = Shows.key(p.title) in showKeys
+        val onFollow = { vm.toggleShow(p.title); ask = null }
         when (a) {
+            is Ask.Now -> NowDialog(
+                a.channel, p, followed, onFollow,
+                onLive = {
+                    ask = null
+                    onPlay(PlayerRoute(PlayerRoute.Kind.LIVE, a.channel.streamId, a.channel.name, categoryId = PlayerRoute.guideCategory(vm.guideId)))
+                },
+                onDismiss = { ask = null },
+            )
             is Ask.Past -> PastDialog(
-                a.channel, p,
+                a.channel, p, followed, onFollow,
                 canRestart = Catchup.canRestart(a.channel.live, p, System.currentTimeMillis() / 1000),
                 onFromStart = {
                     ask = null
@@ -363,9 +382,9 @@ private fun Grid(s: TvGuideState, reminders: Set<String>, terms: List<String>, o
             is Ask.Future -> FutureDialog(
                 a.channel, p,
                 reminded = "${a.channel.streamId}:${p.start}" in reminders,
-                followed = terms.any { it.equals(p.title, ignoreCase = true) },
+                followed = followed,
                 onReminder = { vm.toggleReminder(a.channel, p); ask = null },
-                onFollow = { vm.toggleFollow(p.title); ask = null },
+                onFollow = onFollow,
                 onDismiss = { ask = null },
             )
         }
@@ -405,7 +424,7 @@ private fun Header(channel: GridChannel, block: Block?, guideName: String, nowSe
                 maxLines = 1,
                 modifier = Modifier.weight(1f),
             )
-            Text("$guideName · OK: kijken, terugkijken of herinnering", style = MaterialTheme.typography.bodySmall, color = TextSecondary, maxLines = 1)
+            Text("$guideName · OK: kijken, terugkijken of herinnering · vasthouden: volgen", style = MaterialTheme.typography.bodySmall, color = TextSecondary, maxLines = 1)
         }
         Text(
             p?.title ?: "Geen gids",
@@ -572,21 +591,32 @@ private fun ProgrammeDialog(c: GridChannel, p: EpgEntry, onDismiss: () -> Unit, 
 
 /** A programme that's over: from its start where the channel keeps an archive, else only live. */
 @Composable
-private fun PastDialog(c: GridChannel, p: EpgEntry, canRestart: Boolean, onFromStart: () -> Unit, onLive: () -> Unit, onDismiss: () -> Unit) =
+private fun PastDialog(c: GridChannel, p: EpgEntry, followed: Boolean, onFollow: () -> Unit, canRestart: Boolean, onFromStart: () -> Unit, onLive: () -> Unit, onDismiss: () -> Unit) =
     ProgrammeDialog(c, p, onDismiss, note = if (canRestart) null else "Dit is al geweest en ${c.name} bewaart het niet om terug te kijken.") { first ->
         if (canRestart) {
             PrimaryButton("Vanaf begin", onFromStart, Modifier.focusRequester(first))
+            SecondaryButton(followLabel(followed), onFollow)
             SecondaryButton("Live kijken", onLive)
         } else {
             PrimaryButton("Live kijken", onLive, Modifier.focusRequester(first))
-            SecondaryButton("Terug", onDismiss)
+            SecondaryButton(followLabel(followed), onFollow)
         }
     }
 
-/** A programme still to come: a reminder for just this one, or follow everything with its title. */
+/** What's on, by holding OK. */
+@Composable
+private fun NowDialog(c: GridChannel, p: EpgEntry, followed: Boolean, onFollow: () -> Unit, onLive: () -> Unit, onDismiss: () -> Unit) =
+    ProgrammeDialog(c, p, onDismiss, note = null) { first ->
+        PrimaryButton("Kijken", onLive, Modifier.focusRequester(first))
+        SecondaryButton(followLabel(followed), onFollow)
+    }
+
+private fun followLabel(followed: Boolean) = if (followed) "Niet meer volgen" else "Programma volgen"
+
+/** A programme still to come: a reminder for just this one, or follow the programme. */
 @Composable
 private fun FutureDialog(c: GridChannel, p: EpgEntry, reminded: Boolean, followed: Boolean, onReminder: () -> Unit, onFollow: () -> Unit, onDismiss: () -> Unit) =
     ProgrammeDialog(c, p, onDismiss, note = null) { first ->
         PrimaryButton(if (reminded) "Herinnering weg" else "Herinner me", onReminder, Modifier.focusRequester(first))
-        SecondaryButton(if (followed) "Niet meer volgen" else "Alles met deze titel volgen", onFollow)
+        SecondaryButton(followLabel(followed), onFollow)
     }

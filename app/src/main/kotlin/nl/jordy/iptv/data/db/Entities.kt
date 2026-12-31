@@ -323,6 +323,42 @@ data class MovieInfoEntity(
     val releaseDate: String? = null,
 )
 
+/**
+ * A programme on tv a profile follows ("Goede Tijden, Slechte Tijden"): a card under Favorieten › Programma's.
+ * Unlike a [FollowEntity] it matches the whole title and gives no reminder.
+ */
+@Entity(
+    tableName = "followed_show",
+    primaryKeys = ["profileId", "showKey"],
+    foreignKeys = [ForeignKey(ProfileEntity::class, ["id"], ["profileId"], onDelete = ForeignKey.CASCADE)],
+)
+data class FollowedShowEntity(
+    val profileId: Long,
+    /** The title without capitals, accents, signs and article, see [nl.jordy.iptv.data.repo.Shows.key]. */
+    val showKey: String,
+    val title: String,
+    val addedAt: Long,
+    /** Start of the newest episode watched from the card; what aired after it is new. */
+    @ColumnInfo(defaultValue = "0") val seenUntil: Long = 0,
+)
+
+/**
+ * When a followed programme was or will be on. Kept apart from the guide, which only reaches two hours back,
+ * so an episode can still be watched for as long as the channel's archive has it. Shared by all profiles.
+ */
+@Entity(tableName = "show_airing", primaryKeys = ["showKey", "start"])
+data class ShowAiringEntity(
+    val showKey: String,
+    val start: Long,
+    val stop: Long,
+    val streamId: Int,
+    val title: String,
+    val subtitle: String?,
+    val episode: String?,
+    val description: String?,
+    val imageUrl: String?,
+)
+
 /** A search term a profile follows ("Formule 1", "FC Utrecht"): matching programmes get a reminder. */
 @Entity(
     tableName = "follow",
