@@ -462,3 +462,10 @@ Follow-up (same day, Jordy: "dan blijft tv bij mekaar"): no row of its own after
 ## 2026-12-31 — The player shows where you are above the progress line (BUIS Vibe)
 **Decision:** the position stands above the knob and moves along while scrubbing: from the start in films and episodes, the time of day with seconds in a programme watched back. The ends of the line are now fixed: 0:00 (was the position) or the guide's times.
 **Why:** Jordy: "niet alleen start/eindtijd, maar ook waar je zit". Seconds, because a step is ten of them.
+
+## 2026-12-31 — A screensaver of film stills after 5 minutes, instead of the idle testbeeld (BUIS Vibe)
+**Decision:** After 5 minutes without a key (was 10) BUIS shows full-screen wide pictures of what the profile is watching, then its favourites, then what it watched, with the title in the logo's chrome letters and the clock. The same screen is BUIS's system screensaver (`BuisDream`). The testbeeld stays as the easter egg, and for a profile with no pictures yet. The screen is held on for 30 minutes, then the tv's own screensaver and standby take over. A film's picture link is asked from the provider once and kept (DataStore `stills`), at most 10 new films each time. Coil's disk cache stays as it is.
+**Why:** Jordy's request. The pictures come from what is already on the device where possible, so an idle evening costs neither the provider nor TMDB much.
+**Alternatives rejected:** emptying the picture cache every week (it already drops the longest unused when full; emptying it means downloading the same pictures again); filling up with unseen titles from the catalog (could show a kids' profile, or the room, something nobody picked); episode stills (spoilers).
+**Costs:** not over a paused film: that is the player, where the tv's own screensaver comes. A household that picked its own minutes in Instellingen keeps them. The Kijkmodus lamps stay down while it runs.
+**Revisit if:** 30 minutes keeps the room dark too long, or the slow movement stutters on the TCL.

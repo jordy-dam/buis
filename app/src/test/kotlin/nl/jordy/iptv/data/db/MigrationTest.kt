@@ -432,4 +432,16 @@ class MigrationTest {
             }
         }
     }
+
+    @Test
+    fun `37 to 38 adds followed programmes and leaves terms alone`() {
+        helper.createDatabase(DB, 37).use { db ->
+            db.execSQL("INSERT INTO follow (profileId, term, addedAt) VALUES (1, 'Formule 1', 5)")
+        }
+        helper.runMigrationsAndValidate(DB, 38, true).use { db ->
+            assertEquals(1, db.count("follow"))
+            assertEquals(0, db.count("followed_show"))
+            assertEquals(0, db.count("show_airing"))
+        }
+    }
 }
