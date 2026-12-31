@@ -9,6 +9,7 @@ import kotlinx.coroutines.withContext
 import nl.jordy.iptv.data.db.AppDatabase
 import nl.jordy.iptv.data.db.MovieEntity
 import nl.jordy.iptv.data.profile.ProfileRepository
+import nl.jordy.iptv.data.settings.UserPrefs
 
 /** A search you don't have to type: [query] is what goes in the field, [film] lends its picture to the background. */
 data class SearchIdea(val query: String, val title: String, val facts: String, val text: String, val film: MovieEntity?)
@@ -21,10 +22,21 @@ class SearchIdeas @Inject constructor(private val db: AppDatabase, private val p
         fun background(day: Long): MovieEntity? = people.mapNotNull { it.film }.let { films -> if (films.isEmpty()) null else films[Math.floorMod(day, films.size)] }
     }
 
+    /** What the ideas were made from: while that is the same, opening Zoeken again doesn't go through every cast again. */
+    private data class Source(val syncedAt: Long?, val countries: Set<String>, val kids: Boolean, val names: List<String>, val period: String?, val day: LocalDate)
+    @Volatile private var last: Triple<Source, Long, Ideas>? = null
+
     suspend fun load(): Ideas = withContext(Dispatchers.Default) {
         val prefs = profiles.currentPrefs()
-        val countries = prefs.preferredCountries.toList()
         val liked = taste.summary.first()
+        val source = Source(db.syncInfo().get()?.lastSyncAt, prefs.preferredCountries, prefs.hideAdult, liked.directors + liked.actors, liked.period, LocalDate.now())
+        val now = System.currentTimeMillis()
+        last?.let { (of, at, ideas) -> if (of == source && now - at in 0..KEEP_MS) return@withContext ideas }
+        make(prefs, liked).also { last = Triple(source, now, it) }
+    }
+
+    private suspend fun make(prefs: UserPrefs, liked: Taste.Summary): Ideas {
+        val countries = prefs.preferredCountries.toList()
         val people = ArrayList<SearchIdea>()
         for (name in names(liked.directors + liked.actors, kids = prefs.hideAdult)) {
             if (people.size == MAX_PEOPLE) break
@@ -39,13 +51,15 @@ class SearchIdeas @Inject constructor(private val db: AppDatabase, private val p
             // No film with it: the best rated of a year are mostly ones with a handful of votes.
             else SearchIdea(q, q.replaceFirstChar(Char::uppercase), "Films en series", "", null)
         }
-        Ideas(people, periods)
+        return Ideas(people, periods)
     }
 
     private fun titles(films: List<MovieEntity>) = films.map { Taste.displayTitle(it.name, it.year) }.distinct().take(5).joinToString(" · ")
 
     companion object {
         const val MAX_PEOPLE = 10
+        /** Film details keep coming in, so not for good. */
+        const val KEEP_MS = 3_600_000L
         /** Fewer isn't worth a button. */
         const val MIN_FILMS = 3
 

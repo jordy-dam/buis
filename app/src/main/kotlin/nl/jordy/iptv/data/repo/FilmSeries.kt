@@ -1,10 +1,12 @@
 package nl.jordy.iptv.data.repo
 
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
 import nl.jordy.iptv.data.db.AppDatabase
 import nl.jordy.iptv.data.db.MovieEntity
 import java.text.Normalizer
@@ -94,21 +96,24 @@ object FilmSeries {
 
     private fun groups(films: List<Film>, loose: Boolean): List<List<Int>> {
         val words = films.map { words(it.title) }
+        // Every film is compared with every other: take each title apart once.
+        val parts = HashMap<String, Pair<String, Int>?>()
+        fun part(title: String) = if (title in parts) parts[title] else Taste.part(title, null).also { parts[title] = it }
         val root = IntArray(films.size) { it }
         fun find(i: Int): Int = if (root[i] == i) i else find(root[i]).also { root[i] = it }
         for (a in films.indices) for (b in a + 1 until films.size) {
-            if (related(films[a], words[a], films[b], words[b], loose)) root[maxOf(find(a), find(b))] = minOf(find(a), find(b))
+            if (related(films[a], words[a], films[b], words[b], loose, ::part)) root[maxOf(find(a), find(b))] = minOf(find(a), find(b))
         }
         return films.indices.groupBy(::find).values.filter { it.size > 1 }
     }
 
-    private fun related(a: Film, aw: List<String>, b: Film, bw: List<String>, loose: Boolean): Boolean {
+    private fun related(a: Film, aw: List<String>, b: Film, bw: List<String>, loose: Boolean, part: (String) -> Pair<String, Int>? = { Taste.part(it, null) }): Boolean {
         val shared = aw.zip(bw).takeWhile { (x, y) -> x == y }.map { it.first }
         if (shared.isEmpty()) return false
         // "Harry Potter and…", "Mission: Impossible…": two telling words in common.
         if (shared.size >= 2) return true
-        val pa = Taste.part(a.title, null)
-        val pb = Taste.part(b.title, null)
+        val pa = part(a.title)
+        val pb = part(b.title)
         // "Scream 2" and "Scream 3".
         if (pa != null && pb != null && pa.second != pb.second && pa.first == pb.first) return true
         // "Matrix" and "Matrix Reloaded": one word, so only with someone in common.
@@ -124,9 +129,11 @@ object FilmSeries {
      */
     private fun words(title: String): List<String> =
         Normalizer.normalize(Taste.displayTitle(title).lowercase(), Normalizer.Form.NFD)
-            .replace(Regex("\\p{M}+|\\[[^\\]]*]"), "")
-            .split(Regex("[^\\p{L}\\p{N}]+")).filter { it.isNotEmpty() && it !in FILLER && !it.first().isDigit() }
+            .replace(marksAndLabels, "")
+            .split(noWord).filter { it.isNotEmpty() && it !in FILLER && !it.first().isDigit() }
 
+    private val marksAndLabels = Regex("\\p{M}+|\\[[^\\]]*]")
+    private val noWord = Regex("[^\\p{L}\\p{N}]+")
     private const val MIN_BASE = 4
     private const val MAX_SERIES = 30
     private val FILLER = setOf("the", "a", "an", "de", "het", "een", "of", "and", "en", "van", "in", "on", "op", "to", "te", "for", "voor", "with", "met", "how", "hoe", "is", "i", "my", "mijn", "you", "je")
@@ -137,8 +144,8 @@ class FilmSeriesOrder @Inject constructor(private val db: AppDatabase, private v
     suspend fun movies(list: List<MovieEntity>, fetch: Boolean) = order(list, fetch, { it.streamId }, { it.name }, { it.year })
 
     /** [fetch]: look up what is missing, only for films that look like part of a series; it is kept afterwards. */
-    suspend fun <T> order(list: List<T>, fetch: Boolean, id: (T) -> Int, title: (T) -> String, year: (T) -> Int?): List<T> {
-        if (list.size < 2) return list
+    suspend fun <T> order(list: List<T>, fetch: Boolean, id: (T) -> Int, title: (T) -> String, year: (T) -> Int?): List<T> = withContext(Dispatchers.Default) {
+        if (list.size < 2) return@withContext list
         val stored = db.movieInfo().getAll(list.map(id)).associateBy { it.streamId }
         val films = list.mapTo(ArrayList()) { item ->
             val info = stored[id(item)]?.takeIf { !it.failed }
@@ -150,7 +157,7 @@ class FilmSeriesOrder @Inject constructor(private val db: AppDatabase, private v
         }.forEach { (i, info) ->
             if (info != null) films[i] = films[i].copy(released = info.releaseDate ?: info.year?.toString() ?: films[i].released, people = people(info.cast, info.director))
         }
-        return FilmSeries.order(films).map { list[it] }
+        FilmSeries.order(films).map { list[it] }
     }
 
     private fun people(cast: String?, director: String?) = (Taste.names(cast) + Taste.names(director)).mapTo(HashSet()) { it.lowercase() }

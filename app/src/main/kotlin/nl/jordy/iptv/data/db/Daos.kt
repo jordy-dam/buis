@@ -84,6 +84,18 @@ interface CatalogDao {
     )
     suspend fun moviesByPerson(pattern: String, countries: List<String>): List<MoviePeopleRow>
 
+    /** Only who is in which film, for the films whose director or cast holds [pattern]: a common name is in thousands. */
+    @Query("SELECT streamId, `cast` AS people, director FROM movie_info WHERE director LIKE :pattern OR `cast` LIKE :pattern")
+    suspend fun credits(pattern: String): List<CreditsRow>
+
+    /** The films [credits] led to, in the order of [moviesByPerson]. */
+    @Query(
+        "SELECT m.*, i.`cast` AS people, i.director AS director, c.adult AS adult FROM movie m JOIN movie_info i ON i.streamId = m.streamId " +
+            "LEFT JOIN category c ON c.type = 'MOVIE' AND c.id = m.categoryId WHERE m.streamId IN (:ids) " +
+            "ORDER BY IFNULL(c.country IN (:countries), 0) DESC, m.rating IS NULL, m.rating DESC",
+    )
+    suspend fun moviesWithPeople(ids: List<Int>, countries: List<String>): List<MoviePeopleRow>
+
     /** Zoeken op periode: films from [from] to [to]; preferred countries first, best rated first. */
     @Query(
         "SELECT m.* FROM movie m LEFT JOIN category c ON c.type = 'MOVIE' AND c.id = m.categoryId " +
@@ -412,6 +424,8 @@ const val NOT_ADULT = "NOT ((type = 'LIVE' AND itemId IN (SELECT l.streamId FROM
 const val FILM_KEY = "COALESCE(CAST(m.tmdbId AS TEXT), CAST(i.tmdbId AS TEXT), lower(m.name) || '|' || IFNULL(m.year, ''))"
 
 data class WatchedName(val filmKey: String, val at: Long, val name: String?)
+
+data class CreditsRow(val streamId: Int, val people: String?, val director: String?)
 
 /** A film with the people from its details, for Zoeken op regisseur of acteur. */
 data class MoviePeopleRow(@Embedded val movie: MovieEntity, val people: String?, val director: String?, val adult: Boolean?)

@@ -2,8 +2,14 @@ package nl.jordy.iptv.data.repo
 
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.async
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import nl.jordy.iptv.data.db.AppDatabase
+import nl.jordy.iptv.data.db.MovieEntity
+import nl.jordy.iptv.data.db.MovieInfoEntity
 import nl.jordy.iptv.data.db.SearchEntity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -11,6 +17,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import java.util.concurrent.Executors
 
 @RunWith(RobolectricTestRunner::class)
 class SearchTest {
@@ -54,6 +61,41 @@ class SearchTest {
         assertTrue("index finds matches", db.search().match("journaal* sport*", listOf("NL"), 10).isNotEmpty())
         // Catalog tables are empty in this test, so the hydrated results are too; timing covers the full path.
         assertTrue(results.isEmpty)
+        db.close()
+    }
+
+    /** On the tv this froze Zoeken for over ten seconds, after which Android closed BUIS (2026-12-31). */
+    @Test
+    fun `a common name in many films never keeps the thread that asked busy`() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java).allowMainThreadQueries().build()
+        db.catalog().upsertMovies((1..2000).map { MovieEntity("1", it, "Film $it", null, null, 2000, "mkv", null, it, 1) })
+        db.movieInfo().upsertAll((1..2000).map { i -> MovieInfoEntity(i, null, (1..15).joinToString(", ") { "John Acteur${i * it % 900}" }, "Regisseur $i", null, null, 0) })
+        lateinit var ui: Thread
+        val busy = mutableSetOf<String>()
+        Executors.newSingleThreadExecutor { r -> Thread(r).also { ui = it } }.asCoroutineDispatcher().use { main ->
+            val search = async(main) { SearchRepository(db).search("john", setOf("NL")) }
+            val watch = async(Dispatchers.Default) {
+                while (search.isActive) { ui.stackTrace.filter { it.className.contains("PeopleSearch") || it.className.contains("SearchRepository") }.forEach { busy += it.methodName }; Thread.sleep(1) }
+            }
+            assertEquals("the search itself works", 3, search.await().people.size)
+            watch.await()
+        }
+        db.close()
+        assertEquals("work seen on the asking thread", emptySet<String>(), busy - setOf("search", "invokeSuspend"))
+    }
+
+    @Test
+    fun `typing on gives the same people as asking afresh`() = runTest {
+        val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), AppDatabase::class.java).allowMainThreadQueries().build()
+        val casts = listOf("Tom Hanks, Meg Ryan", "Tom Hanks", "Colin Hanks", "Hank Azaria", "Hank Azaria, Tom Hanks", "Penélope Cruz")
+        db.catalog().upsertMovies(casts.indices.map { MovieEntity("1", it, "Film $it", null, null, 2000 + it, "mkv", null, it, 1) })
+        db.movieInfo().upsertAll(casts.mapIndexed { i, c -> MovieInfoEntity(i, null, c, null, null, null, 0) })
+        val typing = SearchRepository(db)
+        // Both "Hank" and "Hanks" fit the first; the second must lose the Hanks again.
+        for (q in listOf("hank", "hanks", "tom hanks", "hank az", "meg ryan")) {
+            assertEquals(q, SearchRepository(db).people(q, setOf("NL")), typing.people(q, setOf("NL")))
+        }
+        assertEquals(listOf("Tom Hanks" to 3, "Colin Hanks" to 1), typing.people("hanks", setOf("NL")).map { it.name to it.movies.size })
         db.close()
     }
 }

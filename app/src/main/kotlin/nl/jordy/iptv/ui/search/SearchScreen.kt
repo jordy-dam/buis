@@ -13,6 +13,7 @@ import nl.jordy.iptv.data.repo.TasteRepository
 import nl.jordy.iptv.data.repo.SearchIdeas
 import nl.jordy.iptv.data.repo.SearchIdea
 import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.flatMapLatest
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.focus.FocusDirection
@@ -57,7 +58,10 @@ import androidx.lifecycle.viewModelScope
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
@@ -143,11 +147,20 @@ class SearchViewModel @Inject constructor(repo: SearchRepository, profiles: Prof
     val results = combine(query.debounce(300), profiles.prefs) { q, p -> q to p }
         .transformLatest { (q, p) ->
             if (q.isBlank()) { emit(null); return@transformLatest }
-            val found = repo.search(q, p.preferredCountries, hideAdult = p.hideAdult)
-            // At once with the release dates on the device, then again when missing ones have come in.
-            emit(inOrder(found, fetch = false))
-            emit(inOrder(found, fetch = true))
+            // Titles and channels don't wait for the people, which take longer. Nothing yet isn't "niets gevonden".
+            coroutineScope {
+                val people = async { repo.people(q, p.preferredCountries, p.hideAdult) }
+                val titles = repo.titles(q, p.preferredCountries, p.hideAdult)
+                if (!titles.isEmpty) emit(inOrder(titles, fetch = false))
+                titles.copy(people = people.await())
+            }.let { found ->
+                // At once with the release dates on the device, then again when missing ones have come in.
+                emit(inOrder(found, fetch = false))
+                emit(inOrder(found, fetch = true))
+            }
         }
+        // Never on the main thread: on a tv this takes seconds, and Android closes an app that doesn't answer its keys.
+        .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     /** Film series in order of release. */
