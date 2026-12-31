@@ -40,11 +40,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -159,8 +157,8 @@ private fun SlideView(s: Slide) {
     }
 }
 
-/** The screensaver's own letter: round and tight, readable from the couch. */
-private val OUTFIT = FontFamily(Font(R.font.outfit_regular, FontWeight.Normal), Font(R.font.outfit_bold, FontWeight.Bold))
+/** The screensaver's own letter, in one weight: bold was too heavy over a picture (Jordy). */
+private val OUTFIT = FontFamily(Font(R.font.outfit_regular))
 
 /** The title large, then the facts in the profile's own colour, then who made it. */
 @Composable
@@ -173,11 +171,11 @@ private fun Words(s: Still, align: TextAlign) {
     }
     Text(
         s.title, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = align,
-        fontFamily = OUTFIT, fontWeight = FontWeight.Bold, fontSize = size, lineHeight = size * 1.05f, letterSpacing = (-0.015).em,
+        fontFamily = OUTFIT, fontSize = size, lineHeight = size * 1.05f,
     )
     if (s.facts.isNotEmpty()) Text(
         s.facts.replace(" · ", "  ·  "), color = BrandText, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = align,
-        fontFamily = OUTFIT, fontWeight = FontWeight.Bold, fontSize = 20.sp, modifier = Modifier.padding(top = 8.dp),
+        fontFamily = OUTFIT, fontSize = 20.sp, modifier = Modifier.padding(top = 8.dp),
     )
     if (s.people.isNotEmpty()) Text(
         s.people.replace(" · ", "  ·  "), color = Color.White.copy(alpha = 0.75f), maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = align,
