@@ -21,4 +21,11 @@ class ArtworkTest {
             "https://image.tmdb.org/t/p/w500/k7Us5kt3cGwlFWneLWQDrUnVTQm.jpg",
         )) assertEquals(url, Artwork.resolve(url))
     }
+
+    @Test
+    fun `a small TMDB picture is asked large enough for a card, others stay`() {
+        assertEquals("https://image.tmdb.org/t/p/w780/still.jpg", Artwork.resolve("https://image.tmdb.org/t/p/w185/still.jpg"))
+        listOf("https://image.tmdb.org/t/p/w1280/a.jpg", "https://image.tmdb.org/t/p/original/a.jpg", "https://image.tmdb.org/t/p/w600_and_h900_bestv2/a.jpg", "http://host/t/p/w185/a.jpg")
+            .forEach { assertEquals(it, Artwork.resolve(it)) }
+    }
 }
