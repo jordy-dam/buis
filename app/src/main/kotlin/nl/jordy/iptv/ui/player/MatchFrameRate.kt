@@ -4,7 +4,9 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.util.Log
+import androidx.annotation.OptIn
 import androidx.compose.runtime.Composable
+import androidx.media3.common.util.UnstableApi
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.platform.LocalView
 import androidx.media3.common.Player
@@ -17,6 +19,7 @@ import nl.jordy.iptv.data.settings.FrameRateMatch
  * Asks the tv for a display mode that fits the video's frame rate while the player is open, and gives
  * the tv its own choice back when it closes. [fallbackFps] stands in while the stream doesn't say.
  */
+@OptIn(UnstableApi::class)
 @Composable
 fun MatchFrameRate(player: ExoPlayer, enabled: Boolean, fallbackFps: Float?) {
     val view = LocalView.current

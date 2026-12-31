@@ -263,7 +263,7 @@ fun FavoritesScreen(
                     imageUrl = now?.imageUrl,
                     onClick = { if (moving != null) moving = null else play(c) },
                     onLongClick = { if (moving == null) optionsFor = c },
-                    modifier = Modifier.fillMaxWidth().focusRequester(cardFocus.getOrPut(c.streamId) { FocusRequester() })
+                    modifier = Modifier.fillMaxWidth().focusRequester(remember(c.streamId) { cardFocus.getOrPut(c.streamId) { FocusRequester() } })
                         .onPreviewKeyEvent { e ->
                             val by = moveBy(e.key)
                             if (moving != c.streamId || by == null) return@onPreviewKeyEvent false

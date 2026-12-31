@@ -1,6 +1,7 @@
 package nl.jordy.iptv
 
 import android.animation.ValueAnimator
+import android.annotation.SuppressLint
 import android.os.Build
 import android.os.Bundle
 import android.view.KeyEvent
@@ -110,6 +111,8 @@ class MainActivity : ComponentActivity() {
     }
 
     // Every key counts as someone being there, for the idle testbeeld.
+    // Activity's own public method; lint takes it for the androidx.core one of the same name.
+    @SuppressLint("RestrictedApi")
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         nl.jordy.iptv.data.settings.IdleClock.touch()
         if (intro && event.action == KeyEvent.ACTION_DOWN && event.keyCode !in VOLUME_KEYS) {

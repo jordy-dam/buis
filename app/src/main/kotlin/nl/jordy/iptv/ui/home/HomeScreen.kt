@@ -410,7 +410,7 @@ fun HomeScreen(onPlay: (PlayerRoute) -> Unit, onOpenMovie: (Int) -> Unit, onOpen
                             onClick = { vm.focusMemory.opened(c.key); onPlay(c.play) },
                             onLongClick = { confirmRemove = c },
                             modifier = Modifier.lastInRow(c == s.continueWatching.last()).returnsFrom(vm.focusMemory, c.key).spot(c.key, c.imageUrl) { vm.spotlight(c) }
-                                .focusRequester(tileFocus.getOrPut(c.key) { FocusRequester() }),
+                                .focusRequester(remember(c.key) { tileFocus.getOrPut(c.key) { FocusRequester() } }),
                         )
                     }
                 }

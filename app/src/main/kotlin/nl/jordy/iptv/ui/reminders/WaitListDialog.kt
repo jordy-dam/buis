@@ -61,7 +61,7 @@ internal fun WaitListDialog(waits: List<WaitEntity>, onRemove: (String) -> Unit,
                             (near + done).any { runCatching { it.requestFocus() }.getOrDefault(false) }
                             onRemove(w.term)
                         },
-                        modifier = Modifier.fillMaxWidth().focusRequester(rows.getOrPut(w.term) { FocusRequester() }),
+                        modifier = Modifier.fillMaxWidth().focusRequester(remember(w.term) { rows.getOrPut(w.term) { FocusRequester() } }),
                         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
                         scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
                         colors = Focus.bar(container = Color.Transparent),
