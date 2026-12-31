@@ -90,6 +90,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -157,6 +160,7 @@ import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
 
 private val clock = DateTimeFormatter.ofPattern("HH:mm").withZone(ZoneId.systemDefault())
+private val clockSeconds = DateTimeFormatter.ofPattern("HH:mm:ss").withZone(ZoneId.systemDefault())
 
 /** How long the bar stays after the last key while something plays. Paused, it stays. */
 private const val BAR_MS = 5_000L
@@ -882,10 +886,10 @@ private fun PlayerBar(
         ) {
             state.replayHint?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = Live) }
             state.subtitleNote?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
-            // Start and end at the ends of the line: guide times, or position and length.
+            // Start and end at the ends of the line: guide times, or zero and length. Where you are stands above the knob.
             val times = when {
                 programme != null -> clock.format(Instant.ofEpochSecond(programme.start)) to clock.format(Instant.ofEpochSecond(programme.stop))
-                scrubs -> formatTime(shown) to formatTime(duration)
+                scrubs -> formatTime(0) to formatTime(duration)
                 else -> null
             }
             val fraction = when {
@@ -893,11 +897,14 @@ private fun PlayerBar(
                 duration > 0 -> shown.toFloat() / duration
                 else -> null
             }
-            if (fraction != null) Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            // With seconds: a step is ten of them.
+            val at = if (programme != null) clockSeconds.format(Instant.ofEpochSecond(programme.start + shown / 1000)) else formatTime(shown)
+            if (fraction != null) Row(if (scrubs) Modifier.padding(top = 14.dp) else Modifier, horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 times?.let { Text(it.first, style = MaterialTheme.typography.bodyLarge) }
                 Box(Modifier.weight(1f)) {
                     if (scrubs) ScrubLine(
                         fraction = fraction,
+                        time = at,
                         enabled = controls,
                         onStep = { forward, held ->
                             val step = when { held < 8 -> 10_000L; held < 24 -> 30_000L; else -> 120_000L }
@@ -956,10 +963,11 @@ private val PlaySize = 52.dp
 /**
  * The progress line, focusable in the controls: Left/Right move a picked position (bigger steps the
  * longer the key is held), which is sought to on OK or once the keys rest. Focused, it thickens and
- * shows a knob, so it's clear the arrows now move the position.
+ * shows a knob, so it's clear the arrows now move the position. [time] is that position, above it: "41:20", or "20:17:20"
+ * in a programme watched back.
  */
 @Composable
-private fun ScrubLine(fraction: Float, enabled: Boolean, onStep: (forward: Boolean, held: Int) -> Unit, onPick: () -> Unit, modifier: Modifier = Modifier) {
+private fun ScrubLine(fraction: Float, time: String, enabled: Boolean, onStep: (forward: Boolean, held: Int) -> Unit, onPick: () -> Unit, modifier: Modifier = Modifier) {
     var focused by remember { mutableStateOf(false) }
     BoxWithConstraints(
         modifier
@@ -982,6 +990,15 @@ private fun ScrubLine(fraction: Float, enabled: Boolean, onStep: (forward: Boole
         val f = fraction.coerceIn(0f, 1f)
         ProgressBar(f, thickness = if (focused) 6.dp else 3.dp)
         if (focused) Box(Modifier.offset(x = maxWidth * f - 9.dp).size(18.dp).background(TextPrimary, CircleShape))
+        Text(
+            time,
+            style = MaterialTheme.typography.bodyLarge, fontWeight = if (focused) FontWeight.SemiBold else FontWeight.Normal, color = TextPrimary, maxLines = 1,
+            // Centred on the knob, but never past the ends of the line; it takes no room, so the line stays put.
+            modifier = Modifier.layout { m, c ->
+                val text = m.measure(c.copy(minWidth = 0, minHeight = 0, maxHeight = Constraints.Infinity))
+                layout(0, 0) { text.place((c.maxWidth * f - text.width / 2f).roundToInt().coerceIn(0, (c.maxWidth - text.width).coerceAtLeast(0)), -text.height - 8.dp.roundToPx()) }
+            },
+        )
     }
 }
 

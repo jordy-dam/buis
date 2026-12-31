@@ -458,3 +458,7 @@ Follow-up (same day, Jordy: "dan blijft tv bij mekaar"): no row of its own after
 **Why:** Jordy wants GTST, Bondgenoten and Wie is de Mol as cards with catch-up, like NLZiet. A term with a reminder fits F1 and FC Utrecht, where the moment counts. In Favorieten and not on Home, which stays three rows on one screen.
 **Alternatives rejected:** a row on Home (Jordy: too busy); the provider's own guide for older episodes (its times are wrong on some channels, SBS 6 among them).
 **Costs:** the list fills from the moment you follow, so the first day it's short. "Alles met deze titel volgen" is gone from the guides: a term with a reminder is now only made in Instellingen → Volgen. Existing terms stay; following the same title turns one into a card.
+
+## 2026-12-31 — The player shows where you are above the progress line (BUIS Vibe)
+**Decision:** the position stands above the knob and moves along while scrubbing: from the start in films and episodes, the time of day with seconds in a programme watched back. The ends of the line are now fixed: 0:00 (was the position) or the guide's times.
+**Why:** Jordy: "niet alleen start/eindtijd, maar ook waar je zit". Seconds, because a step is ten of them.

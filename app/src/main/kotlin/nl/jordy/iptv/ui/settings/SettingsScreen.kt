@@ -69,7 +69,7 @@ import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Wallpaper
 import androidx.compose.ui.window.DialogProperties
 import nl.jordy.iptv.ui.dream.DreamScreen
-import nl.jordy.iptv.ui.dream.DreamPosters
+import nl.jordy.iptv.ui.dream.DreamStills
 import nl.jordy.iptv.player.TrackLabels
 import nl.jordy.iptv.data.subs.OpenSubtitles
 import nl.jordy.iptv.data.subs.OpenSubtitlesLogin
@@ -183,7 +183,7 @@ class SettingsViewModel @Inject constructor(
     private val guide: EpgGuide,
     enricher: MovieEnricher,
     private val follows: FollowRepository,
-    private val posters: DreamPosters,
+    private val dream: DreamStills,
     private val calendarRepo: CalendarRepository,
     private val openSubtitles: OpenSubtitles,
     private val liveDelayStore: LiveDelayStore,
@@ -198,7 +198,7 @@ class SettingsViewModel @Inject constructor(
     fun stopWaiting(term: String) = viewModelScope.launch { waitRepo.remove(term) }
 
     /** Debug builds: the screensaver's posters, for its preview. */
-    suspend fun dreamPosters() = posters.load()
+    fun dreamStills() = dream.load()
 
     val followTerms = follows.terms.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     /** Per term what the guide has next, so a term that finds nothing shows it right away. */
@@ -549,8 +549,8 @@ fun SettingsScreen(onRefreshCatalog: () -> Unit, onLoggedOut: () -> Unit, onEdit
                     )
                     SettingRow("Alleen voorkeurslanden", leading = Icons.Filled.FilterAlt, toggle = prefs.onlyPreferred, onClick = vm::toggleOnlyPreferred)
                     SettingRow(
-                        "Testbeeld",
-                        "Als niemand de afstandsbediening aanraakt, behalve tijdens het kijken. Voor iedereen in huis.",
+                        "Screensaver",
+                        "Beelden uit je films en series als niemand de afstandsbediening aanraakt, behalve tijdens het kijken. Voor iedereen in huis.",
                         leading = Icons.Filled.Tv,
                         value = nl.jordy.iptv.data.settings.IdleTestbeeldStore.label(idleMinutes),
                         onClick = vm::cycleIdleMinutes,
@@ -646,7 +646,7 @@ fun SettingsScreen(onRefreshCatalog: () -> Unit, onLoggedOut: () -> Unit, onEdit
 
     if (dreamPreview) {
         Dialog(onDismissRequest = { dreamPreview = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-            DreamScreen(vm::dreamPosters)
+            DreamScreen(remember { vm.dreamStills() })
         }
     }
 

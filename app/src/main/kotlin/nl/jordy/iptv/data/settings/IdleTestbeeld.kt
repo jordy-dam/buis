@@ -15,7 +15,7 @@ import javax.inject.Singleton
 private val Context.idle by preferencesDataStore("idle")
 
 /**
- * After how many minutes without a key BUIS shows the testbeeld, for the whole household (0 = never).
+ * After how many minutes without a key BUIS shows its screensaver, for the whole household (0 = never).
  * Debug builds add 1 minute, to see it without waiting.
  */
 @Singleton
@@ -32,7 +32,7 @@ class IdleTestbeeldStore @Inject constructor(@ApplicationContext private val con
     }
 
     companion object {
-        const val DEFAULT = 10
+        const val DEFAULT = 5
         val CHOICES = if (BuildConfig.DEBUG) listOf(0, 1, 5, 10, 15, 30) else listOf(0, 5, 10, 15, 30)
         fun next(minutes: Int) = CHOICES[(CHOICES.indexOf(minutes) + 1) % CHOICES.size]
         fun label(minutes: Int) = if (minutes == 0) "Uit" else "Na $minutes min"

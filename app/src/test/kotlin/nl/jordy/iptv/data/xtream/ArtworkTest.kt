@@ -28,4 +28,12 @@ class ArtworkTest {
         listOf("https://image.tmdb.org/t/p/w1280/a.jpg", "https://image.tmdb.org/t/p/original/a.jpg", "https://image.tmdb.org/t/p/w600_and_h900_bestv2/a.jpg", "http://host/t/p/w185/a.jpg")
             .forEach { assertEquals(it, Artwork.resolve(it)) }
     }
+
+    @Test
+    fun `a still fills the screen without the 4K original, other servers keep their link`() {
+        listOf("w300", "w780", "original").forEach {
+            assertEquals("https://image.tmdb.org/t/p/w1280/a.jpg", Artwork.still("https://image.tmdb.org/t/p/$it/a.jpg"))
+        }
+        assertEquals("http://host/img/a.jpg", Artwork.still("http://host/img/a.jpg"))
+    }
 }

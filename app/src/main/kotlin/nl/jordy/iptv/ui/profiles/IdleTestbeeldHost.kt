@@ -18,30 +18,35 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
 import nl.jordy.iptv.data.settings.IdleClock
 import nl.jordy.iptv.data.settings.IdleTestbeeldStore
+import nl.jordy.iptv.ui.dream.DreamOverlay
+import nl.jordy.iptv.ui.dream.DreamStills
 import javax.inject.Inject
 
 @HiltViewModel
 class IdleTestbeeldViewModel @Inject constructor(
     store: IdleTestbeeldStore,
     private val catalog: nl.jordy.iptv.data.sync.CatalogRefresh,
+    private val dream: DreamStills,
 ) : ViewModel() {
     val minutes = store.minutes.stateIn(viewModelScope, SharingStarted.Eagerly, IdleTestbeeldStore.DEFAULT)
 
     /** Nobody is touching the remote: a good moment for the catalog. */
     fun quiet() = catalog.refreshIfStale()
+
+    fun stills() = dream.load()
 }
 
 /**
- * Shows the testbeeld once the remote has been left alone for the household's minutes, wherever
+ * Shows the screensaver (the testbeeld for a profile without any pictures yet) once the remote has been left alone for the household's minutes, wherever
  * [allowed] (never over the player: someone may be watching without touching anything). In its own
- * window, so whatever had focus underneath still has it when the tube warms up again, and so it
+ * window, so whatever had focus underneath still has it afterwards, and so it
  * also covers a dialog left open.
  */
 @Composable
 fun IdleTestbeeldHost(allowed: Boolean, vm: IdleTestbeeldViewModel = hiltViewModel()) {
     val minutes by vm.minutes.collectAsStateWithLifecycle()
     var up by remember { mutableStateOf(false) }
-    // Restarts when the testbeeld goes away, so the next quiet stretch counts again.
+    // Restarts when it goes away, so the next quiet stretch counts again.
     LaunchedEffect(allowed, minutes, up) {
         if (up || !allowed || minutes == 0) return@LaunchedEffect
         while (true) {
@@ -59,10 +64,13 @@ fun IdleTestbeeldHost(allowed: Boolean, vm: IdleTestbeeldViewModel = hiltViewMod
             onDismissRequest = {},
             properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnBackPress = false, dismissOnClickOutside = false, decorFitsSystemWindows = false),
         ) {
-            TestbeeldOverlay(idle = true, onDone = {
+            var nothing by remember { mutableStateOf(false) }
+            val stills = remember { vm.stills() }
+            val done = {
                 IdleClock.touch()
                 up = false
-            })
+            }
+            if (nothing) TestbeeldOverlay(idle = true, onDone = done) else DreamOverlay(stills, onNothing = { nothing = true }, onDone = done)
         }
     }
 }

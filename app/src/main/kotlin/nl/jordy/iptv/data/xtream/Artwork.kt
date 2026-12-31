@@ -16,4 +16,9 @@ object Artwork {
         COPIED_POSTER.matchEntire(url)?.let { "https://image.tmdb.org/t/p/w600_and_h900_bestv2/${it.groupValues[1]}.jpg" }
             ?: SMALL_TMDB.matchEntire(url)?.let { it.groupValues[1] + "w780" + it.groupValues[2] }
             ?: url
+
+    private val ANY_TMDB = Regex("""^(https?://image\.tmdb\.org/t/p/)[^/]+(/.+)$""")
+
+    /** A wide picture for the whole screen: not the few hundred pixels of a tile, nor the 4K original. */
+    fun still(url: String): String = ANY_TMDB.matchEntire(url)?.let { it.groupValues[1] + "w1280" + it.groupValues[2] } ?: url
 }
