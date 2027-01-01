@@ -406,14 +406,15 @@ fun HomeScreen(onPlay: (PlayerRoute) -> Unit, onOpenMovie: (Int) -> Unit, onOpen
                     modifier = Modifier.bleed().focusRestorer(),
                 ) {
                     items(s.continueWatching, key = { it.key }) { c ->
+                        val poster = nl.jordy.iptv.ui.components.rememberPoster((c.entry as? ContinueEntry.Film)?.movie?.streamId, c.imageUrl)
                         PosterTile(
                             title = c.title,
-                            imageUrl = c.imageUrl,
+                            imageUrl = poster,
                             progress = c.progress.takeIf { !c.isNext },
                             label = if (c.isNext) "Volgende" else null,
                             onClick = { vm.focusMemory.opened(c.key); onPlay(c.play) },
                             onLongClick = { confirmRemove = c },
-                            modifier = Modifier.lastInRow(c == s.continueWatching.last()).returnsFrom(vm.focusMemory, c.key).spot(c.key, c.imageUrl) { vm.spotlight(c) }
+                            modifier = Modifier.lastInRow(c == s.continueWatching.last()).returnsFrom(vm.focusMemory, c.key).spot(c.key, poster) { vm.spotlight(c) }
                                 .focusRequester(remember(c.key) { tileFocus.getOrPut(c.key) { FocusRequester() } }),
                         )
                     }
@@ -425,15 +426,16 @@ fun HomeScreen(onPlay: (PlayerRoute) -> Unit, onOpenMovie: (Int) -> Unit, onOpen
             Text("Voor jou", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(bottom = 4.dp))
             StartingRow(picks.firstOrNull()?.second?.film?.key, gap = Rows.tileGap) {
                 items(picks, key = { (series, f) -> "$series/${f.film.key}" }) { (series, f) ->
+                    val poster = nl.jordy.iptv.ui.components.rememberPoster(f.film.streamId.takeIf { !series }, f.film.posterUrl)
                     PosterTile(
                         title = f.film.title,
-                        imageUrl = f.film.posterUrl,
+                        imageUrl = poster,
                         watched = !series && nl.jordy.iptv.ui.components.LocalWatchedFilms.current.has(f.film.streamId, f.film.key),
                         onClick = {
                             vm.focusMemory.opened("$series/${f.film.key}")
                             if (series) onOpenSeries(f.film.streamId) else onOpenMovie(f.film.streamId)
                         },
-                        modifier = Modifier.returnsFrom(vm.focusMemory, "$series/${f.film.key}").spot("$series/${f.film.key}", f.film.posterUrl) { vm.spotlight(f, series) },
+                        modifier = Modifier.returnsFrom(vm.focusMemory, "$series/${f.film.key}").spot("$series/${f.film.key}", poster) { vm.spotlight(f, series) },
                         onLongClick = {},
                     )
                 }

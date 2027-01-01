@@ -341,11 +341,12 @@ fun FavoritesScreen(
                 )
             }
             items(titles, key = { "${it.type}/${it.itemId}" }) { f ->
+                val poster = nl.jordy.iptv.ui.components.rememberPoster(f.itemId.takeIf { f.type == ContentType.MOVIE }, f.imageUrl)
                 PosterTile(
                     title = NameParser.parse(f.name).title,
-                    imageUrl = f.imageUrl,
+                    imageUrl = poster,
                     width = GridPosterWidth,
-                    modifier = Modifier.returnsFrom(vm.focusMemory, "${f.type}/${f.itemId}").spot("${f.type}/${f.itemId}", f.imageUrl) { vm.spotlight(f) },
+                    modifier = Modifier.returnsFrom(vm.focusMemory, "${f.type}/${f.itemId}").spot("${f.type}/${f.itemId}", poster) { vm.spotlight(f) },
                     favorite = true,
                     watched = LocalWatchedFilms.current.let { w -> if (f.type == ContentType.MOVIE) w.has(f.itemId) else w.hasSeries(f.itemId) },
                     onClick = {

@@ -71,6 +71,8 @@ interface CatalogDao {
     @Query("SELECT * FROM movie GROUP BY streamId ORDER BY addedAt DESC LIMIT :limit") suspend fun newestMovies(limit: Int): List<MovieEntity>
     /** For a film the catalog came without a poster for; stays until the provider changes the film. */
     @Query("UPDATE movie SET posterUrl = :url WHERE streamId = :streamId AND posterUrl IS NULL") suspend fun fillPoster(streamId: Int, url: String)
+    @Query("SELECT streamId, MAX(posterUrl) AS posterUrl FROM movie WHERE streamId IN (:ids) AND posterUrl IS NOT NULL GROUP BY streamId")
+    suspend fun posters(ids: List<Int>): List<FilmPoster>
     @Query("SELECT * FROM movie WHERE streamId IN (:ids) GROUP BY streamId")
     suspend fun moviesByIds(ids: List<Int>): List<MovieEntity>
 
@@ -426,6 +428,8 @@ const val NOT_ADULT = "NOT ((type = 'LIVE' AND itemId IN (SELECT l.streamId FROM
     "OR (type = 'MOVIE' AND itemId IN (SELECT m.streamId FROM movie m JOIN category c ON c.type = 'MOVIE' AND c.id = m.categoryId WHERE c.adult = 1)))"
 
 const val FILM_KEY = "COALESCE(CAST(m.tmdbId AS TEXT), CAST(i.tmdbId AS TEXT), lower(m.name) || '|' || IFNULL(m.year, ''))"
+
+data class FilmPoster(val streamId: Int, val posterUrl: String)
 
 data class WatchedName(val filmKey: String, val at: Long, val name: String?)
 

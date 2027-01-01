@@ -2,12 +2,10 @@ package nl.jordy.iptv.ui.vod
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -23,6 +21,7 @@ import nl.jordy.iptv.data.repo.VodRow
 import nl.jordy.iptv.data.xtream.ContentType
 import nl.jordy.iptv.ui.components.PosterTile
 import nl.jordy.iptv.ui.components.Spotlight
+import nl.jordy.iptv.ui.components.rememberPoster
 import nl.jordy.iptv.ui.components.spot
 import nl.jordy.iptv.ui.components.LocalWatchedFilms
 import nl.jordy.iptv.ui.components.PosterTexts
@@ -42,8 +41,6 @@ class MoviesViewModel @Inject constructor(db: AppDatabase, profiles: ProfileRepo
     val progress = library.positions(ContentType.MOVIE)
         .map { list -> list.filter { it.durationMs > 0 }.associate { it.itemId to it.positionMs.toFloat() / it.durationMs } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
-
-    suspend fun poster(m: MovieEntity) = library.poster(m.streamId)
 
     suspend fun spotlight(m: MovieEntity, ref: VodRef) = texts.movie(m, ref.labels())
 
@@ -82,13 +79,7 @@ fun MoviesScreen(onOpenMovie: (Int) -> Unit, vm: MoviesViewModel = hiltViewModel
     val favorites by vm.favorites.collectAsStateWithLifecycle()
     val progress by vm.progress.collectAsStateWithLifecycle()
     VodBrowser(vm, "films", large = { ref, m -> vm.spotlight(m, ref) }) { ref, movie, label, modifier ->
-        val poster by produceState(movie?.posterUrl, movie?.streamId, movie?.posterUrl) {
-            value = movie?.posterUrl
-            if (movie != null && value == null) {
-                delay(300) // not for what only scrolls by
-                value = vm.poster(movie)
-            }
-        }
+        val poster = rememberPoster(movie?.streamId, movie?.posterUrl)
         PosterTile(
             title = movie?.name.orEmpty(),
             imageUrl = poster,

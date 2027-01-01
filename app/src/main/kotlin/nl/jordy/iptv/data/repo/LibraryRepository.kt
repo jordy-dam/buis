@@ -65,6 +65,8 @@ class LibraryRepository @Inject constructor(
      * Kept in the catalog, so it is asked once. A few at a time, for a grid asks for a screen full.
      */
     suspend fun poster(streamId: Int): String? {
+        // A favourite keeps the link it was made with, so the catalog may know by now.
+        db.catalog().posters(listOf(streamId)).firstOrNull()?.let { return it.posterUrl }
         repeat(3) { attempt ->
             if (attempt > 0) delay(2_000L * attempt)
             val info = posterLookups.withPermit { movieInfo(streamId) }

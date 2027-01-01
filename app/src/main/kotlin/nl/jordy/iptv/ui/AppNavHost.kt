@@ -73,8 +73,12 @@ fun AppNavHost(start: Any) {
     )
     // Everywhere but the player, login and the catalog sync.
     nl.jordy.iptv.ui.profiles.IdleTestbeeldHost(dest != null && !dest.hasRoute<PlayerRoute>() && !dest.hasRoute<LoginRoute>() && !dest.hasRoute<SyncRoute>())
-    val watched by hiltViewModel<WatchedViewModel>().films.collectAsStateWithLifecycle()
-    androidx.compose.runtime.CompositionLocalProvider(nl.jordy.iptv.ui.components.LocalWatchedFilms provides watched) {
+    val posters = hiltViewModel<WatchedViewModel>()
+    val watched by posters.films.collectAsStateWithLifecycle()
+    androidx.compose.runtime.CompositionLocalProvider(
+        nl.jordy.iptv.ui.components.LocalWatchedFilms provides watched,
+        nl.jordy.iptv.ui.components.LocalPosterLookup provides posters.poster,
+    ) {
     NavHost(navController = nav, startDestination = start) {
         composable<LoginRoute> {
             LoginScreen(onLoggedIn = { nav.navigate(SyncRoute) { popUpTo(LoginRoute) { inclusive = true } } })
@@ -138,9 +142,10 @@ fun AppNavHost(start: Any) {
     }
 }
 
-/** Watched films for the posters' check, for the whole app. */
+/** What posters need in the whole app: the watched films for their check, and a picture when the list has none. */
 @dagger.hilt.android.lifecycle.HiltViewModel
 class WatchedViewModel @javax.inject.Inject constructor(library: nl.jordy.iptv.data.repo.LibraryRepository) : androidx.lifecycle.ViewModel() {
+    val poster: suspend (Int) -> String? = { library.poster(it) }
     val films = library.watchedFilms
         // Each new set (start, profile switch, a film just watched) goes to the log, see logWatched.
         .onEach { runCatching { library.logWatched() } }

@@ -301,16 +301,16 @@ fun SearchScreen(
                     }
                 }
                 if (r.movies.isNotEmpty()) item(key = "movies") {
-                    PosterRow("Films", vm.focusMemory, first("movies"), r.movies.map { Triple(it.streamId, it.name, it.posterUrl) }, { id -> open { onOpenMovie(id) } }, movie) { i -> watched.has(r.movies[i]) }
+                    PosterRow("Films", vm.focusMemory, first("movies"), r.movies.map { Triple(it.streamId, it.name, it.posterUrl) }, { id -> open { onOpenMovie(id) } }, movie, films = true) { i -> watched.has(r.movies[i]) }
                 }
                 r.people.forEach { p ->
                     item(key = "person/${p.name}") {
-                        PosterRow(p.title, vm.focusMemory, first(p.name), p.movies.map { Triple(it.streamId, it.name, it.posterUrl) }, { id -> open { onOpenMovie(id) } }, movie) { i -> watched.has(p.movies[i]) }
+                        PosterRow(p.title, vm.focusMemory, first(p.name), p.movies.map { Triple(it.streamId, it.name, it.posterUrl) }, { id -> open { onOpenMovie(id) } }, movie, films = true) { i -> watched.has(p.movies[i]) }
                     }
                 }
                 r.period?.let { period ->
                     if (r.periodMovies.isNotEmpty()) item(key = "period/movies") {
-                        PosterRow("Films uit ${period.label}", vm.focusMemory, first("period/movies"), r.periodMovies.map { Triple(it.streamId, it.name, it.posterUrl) }, { id -> open { onOpenMovie(id) } }, movie) { i -> watched.has(r.periodMovies[i]) }
+                        PosterRow("Films uit ${period.label}", vm.focusMemory, first("period/movies"), r.periodMovies.map { Triple(it.streamId, it.name, it.posterUrl) }, { id -> open { onOpenMovie(id) } }, movie, films = true) { i -> watched.has(r.periodMovies[i]) }
                     }
                     if (r.periodSeries.isNotEmpty()) item(key = "period/series") {
                         PosterRow("Series uit ${period.label}", vm.focusMemory, first("period/series"), r.periodSeries.map { Triple(it.seriesId, it.name, it.coverUrl) }, { id -> open { onOpenSeries(id) } }, show) { i -> watched.hasSeries(r.periodSeries[i].seriesId) }
@@ -355,7 +355,7 @@ private fun WaitLine(intro: String, button: String, query: String, waiting: Bool
 
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-private fun PosterRow(title: String, memory: FocusMemory, first: FocusRequester?, items: List<Triple<Int, String, String?>>, onOpen: (Int) -> Unit, load: suspend (Int, String, String?) -> Spotlight, watched: (Int) -> Boolean = { false }) {
+private fun PosterRow(title: String, memory: FocusMemory, first: FocusRequester?, items: List<Triple<Int, String, String?>>, onOpen: (Int) -> Unit, load: suspend (Int, String, String?) -> Spotlight, films: Boolean = false, watched: (Int) -> Boolean = { false }) {
     val row = rememberLazyListState()
     var hasFocus by remember { mutableStateOf(false) }
     // The row holds on to its first tile; when an earlier part lands before it, go back to the start.
@@ -368,7 +368,8 @@ private fun PosterRow(title: String, memory: FocusMemory, first: FocusRequester?
             horizontalArrangement = Arrangement.spacedBy(Rows.tileGap),
             modifier = Modifier.bleed().focusRestorer(),
         ) {
-            itemsIndexed(items, key = { _, it -> it.first }) { i, (id, name, image) ->
+            itemsIndexed(items, key = { _, it -> it.first }) { i, (id, name, listed) ->
+                val image = nl.jordy.iptv.ui.components.rememberPoster(id.takeIf { films }, listed)
                 PosterTile(name, image, onClick = { memory.opened("$title/$id"); onOpen(id) }, onLongClick = {}, modifier = Modifier.lastInRow(i == items.lastIndex).returnsFrom(memory, "$title/$id").then(if (i == 0 && first != null) Modifier.focusRequester(first) else Modifier).spot("$title/$id", image) { load(id, name, image) }, watched = watched(i))
             }
         }

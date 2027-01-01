@@ -187,6 +187,17 @@ class CatalogSyncTest {
     }
 
     @Test
+    fun `a film the list no longer has a poster for keeps the one it had, and a new one wins`() = runTest {
+        responses["get_vod_categories"] = categories("a")
+        responses["get_vod_streams"] = """[{"stream_id":1,"name":"One","category_id":"a","stream_icon":"https://x.nl/1.jpg"},{"stream_id":2,"name":"Two","category_id":"a","stream_icon":"https://x.nl/2.jpg"}]"""
+        sync.run(creds)
+        responses["get_vod_streams"] = """[{"stream_id":1,"name":"One","category_id":"a","stream_icon":""},{"stream_id":2,"name":"Two","category_id":"a","stream_icon":"https://x.nl/new.jpg"}]"""
+        sync.run(creds)
+
+        assertEquals(mapOf(1 to "https://x.nl/1.jpg", 2 to "https://x.nl/new.jpg"), db.catalog().moviesByIds(listOf(1, 2)).associate { it.streamId to it.posterUrl })
+    }
+
+    @Test
     fun `a renamed film is rewritten and found under its new name only`() = runTest {
         responses["get_vod_categories"] = categories("a", "b")
         responses["get_vod_streams"] = """[{"stream_id":1,"name":"Oldname","category_id":"a"},{"stream_id":1,"name":"Oldname","category_id":"b"},{"stream_id":2,"name":"Other","category_id":"a"}]"""

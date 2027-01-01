@@ -212,7 +212,8 @@ private class Catalog(private val cfg: Config) {
                     else if (i in 5..8) listOf("Star Wars: Episode IV - A New Hope (1977)", "Star Wars: Episode III - Revenge of the Sith (2005)", "Star Wars: The Empire Strikes Back (1980)", "Rogue One: A Star Wars Story (2016)")[i - 5] else "Film ${i + 1} (${1980 + i % 45})")
                     put("stream_type", "movie")
                     put("stream_id", 10_000 + i)
-                    put("stream_icon", "{base}/img/poster${i % 6}.png")
+                    // Two in three have none in the list, only in their details, as the real panel does since 2027.
+                    put("stream_icon", if (i % 3 == 0) "{base}/img/poster${i % 6}.png" else "")
                     put("rating", if (i % 7 == 0) "" else "%.1f".format(java.util.Locale.ROOT, 4 + (i % 50) / 10.0))
                     put("added", (1_700_000_000 + i * 600).toString())
                     put("category_id", (200 + i % vodCatNames.size).toString())

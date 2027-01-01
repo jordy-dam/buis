@@ -91,7 +91,7 @@ class CatalogSync @Inject constructor(
             toItem = { it, n, cat, i, hash ->
                 Item(MovieEntity(cat, it.streamId, n.title, it.posterUrl, it.rating, it.year, it.containerExtension, it.addedAt, i, generation, n.badges.joinToString(","), it.tmdbId, hash), it.streamId, n.title, n.country)
             },
-            write = dao::upsertMovies, keys = dao::movieKeys, move = dao::moveMovie, delete = dao::deleteMovie))
+            write = { dao.upsertMovies(keepPosters(it)) }, keys = dao::movieKeys, move = dao::moveMovie, delete = dao::deleteMovie))
 
         record(ContentType.SERIES, sync(c, ContentType.SERIES, "get_series_categories", "get_series", "series_id", generation, rebuild, onProgress,
             parse = XtreamParser::series, rawName = { it.name },
@@ -102,6 +102,14 @@ class CatalogSync @Inject constructor(
 
         db.syncInfo().upsert(SyncInfoEntity(lastSyncAt = System.currentTimeMillis(), generation = generation, salt = salt))
         return SyncResult(changed, removed)
+    }
+
+    /** A film the list suddenly has no poster for keeps the one it had (2027-01-01: most of Films went blank overnight). */
+    private suspend fun keepPosters(films: List<MovieEntity>): List<MovieEntity> {
+        val without = films.filter { it.posterUrl == null }.map { it.streamId }.distinct()
+        if (without.isEmpty()) return films
+        val had = dao.posters(without).associate { it.streamId to it.posterUrl }
+        return films.map { if (it.posterUrl == null) it.copy(posterUrl = had[it.streamId]) else it }
     }
 
     /** One type; returns (rows written, rows removed). */

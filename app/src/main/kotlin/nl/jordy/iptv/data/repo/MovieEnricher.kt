@@ -1,5 +1,6 @@
 package nl.jordy.iptv.data.repo
 
+import androidx.room.withTransaction
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -61,10 +62,14 @@ class MovieEnricher @Inject constructor(
         // Written in groups: every write to movie_info re-runs whatever watches it (the Films grid's
         // paging, the genre chips, Instellingen), and one write per film made that 4 times a second.
         val done = mutableListOf<MovieInfoEntity>()
+        val posters = mutableMapOf<Int, String>()
         suspend fun flush() {
             if (done.isEmpty()) return
             db.movieInfo().upsertAll(done.toList())
             done.clear()
+            // Only films the list has no poster for; the others don't change, so nothing that watches them runs again.
+            db.withTransaction { posters.forEach { (id, url) -> db.catalog().fillPoster(id, url) } }
+            posters.clear()
         }
         try {
             while (true) {
@@ -78,6 +83,7 @@ class MovieEnricher @Inject constructor(
                     }
                     val info = runCatching { XtreamParser.movieInfo(client.get(c, "get_vod_info", "vod_id" to "$id")) }.getOrNull()
                     done += info?.toEntity(id, now()) ?: MovieInfoEntity(id, null, null, null, null, null, now(), failed = true)
+                    info?.posterUrl?.let { posters[id] = it }
                     fetched++
                     if (done.size >= WRITE_EVERY) flush()
                     delay(intervalMs)
