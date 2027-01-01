@@ -14,6 +14,7 @@ import androidx.tv.material3.Text
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.mapLatest
 import nl.jordy.iptv.data.db.MovieVersionRow
 import nl.jordy.iptv.data.repo.MovieVersions
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -58,6 +59,7 @@ import nl.jordy.iptv.player.ResumePolicy
 import nl.jordy.iptv.ui.MovieDetailRoute
 import nl.jordy.iptv.ui.PlayerRoute
 import nl.jordy.iptv.ui.components.PrimaryButton
+import nl.jordy.iptv.ui.components.bestQuality
 import nl.jordy.iptv.ui.components.SecondaryButton
 import nl.jordy.iptv.ui.player.formatTime
 import javax.inject.Inject
@@ -93,6 +95,11 @@ class MovieDetailViewModel @Inject constructor(
     val versions = MutableStateFlow<List<Version>>(emptyList())
     /** The version Play, the resume position and the favourite heart refer to. */
     val selected = MutableStateFlow(opened)
+
+    /** Of the version chosen: what the provider measured, else what the name says. */
+    val quality = selected.mapLatest { id ->
+        library.movieInfo(id)?.quality ?: db.catalog().movie(id)?.let { bestQuality(it.badges.split(",")) }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     val position = selected.flatMapLatest { library.position(ContentType.MOVIE, it) }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
     val isFavorite = selected.flatMapLatest { library.isFavorite(ContentType.MOVIE, it) }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
@@ -137,6 +144,7 @@ fun MovieDetailScreen(onPlay: (PlayerRoute) -> Unit, vm: MovieDetailViewModel = 
     val services by vm.services.collectAsStateWithLifecycle()
     val selected by vm.selected.collectAsStateWithLifecycle()
     val vote by vm.vote.collectAsStateWithLifecycle()
+    val quality by vm.quality.collectAsStateWithLifecycle()
     val m = movie ?: return
     val primary = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { primary.requestFocus() } }
@@ -155,6 +163,7 @@ fun MovieDetailScreen(onPlay: (PlayerRoute) -> Unit, vm: MovieDetailViewModel = 
         backdropUrl = info?.backdropUrl,
         facts = facts(info?.year ?: m.year, info?.rating ?: m.rating, info?.genre, info?.durationSecs),
         services = services,
+        quality = quality,
         plot = info?.plot,
         actions = {
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {

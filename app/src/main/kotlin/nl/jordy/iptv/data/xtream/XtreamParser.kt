@@ -101,6 +101,7 @@ object XtreamParser {
             containerExtension = data.str("container_extension"),
             tmdbId = tmdb(info) ?: tmdb(data),
             releaseDate = (info.str("releasedate") ?: info.str("releaseDate") ?: info.str("release_date"))?.take(10)?.takeIf(isoDate::matches),
+            quality = PictureQuality.of(info),
         )
     }
 
@@ -142,6 +143,7 @@ object XtreamParser {
             plot = info.str("plot"),
             imageUrl = info.url("movie_image"),
             durationSecs = info.int("duration_secs"),
+            quality = PictureQuality.of(info),
         )
     }
 

@@ -67,6 +67,8 @@ data class MovieInfo(
     val tmdbId: Int? = null,
     /** "2003-05-15"; null when the provider sends none, or something else. */
     val releaseDate: String? = null,
+    /** See [PictureQuality]. */
+    val quality: String? = null,
 )
 
 data class Episode(
@@ -79,6 +81,8 @@ data class Episode(
     val plot: String?,
     val imageUrl: String?,
     val durationSecs: Int?,
+    /** See [PictureQuality]. */
+    val quality: String? = null,
 )
 
 data class SeriesInfo(
@@ -86,7 +90,10 @@ data class SeriesInfo(
     val genre: String?,
     val backdropUrl: String?,
     val episodes: List<Episode>,
-)
+) {
+    /** What most episodes are: an old season or one odd file doesn't speak for the series. */
+    val quality: String? get() = episodes.mapNotNull { it.quality }.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key
+}
 
 data class EpgEntry(val title: String, val description: String?, val start: Long, val stop: Long, val extra: ProgrammeExtra? = null, val imageUrl: String? = null)
 

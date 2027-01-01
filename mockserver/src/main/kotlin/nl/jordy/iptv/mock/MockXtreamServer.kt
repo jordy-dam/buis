@@ -255,6 +255,7 @@ private class Catalog(private val cfg: Config) {
             // One in four has no wide picture.
             "backdrop_path" to buildJsonArray { if (i % 4 != 3) add(JsonPrimitive("{base}/img/backdrop${i % 6}.png")) },
             "plot" to JsonPrimitive("Het verhaal van film ${i + 1}."),
+            "video" to JsonObject(mapOf("width" to JsonPrimitive(listOf(1920, 3840, 1280)[i % 3]), "height" to JsonPrimitive(listOf(800, 2160, 720)[i % 3]))),
             // Part 2 and 3 in one year, as The Matrix has.
             "releasedate" to JsonPrimitive(if (i < 3) listOf("1999-03-31", "2003-05-15", "2003-11-05")[i] else "${1980 + i % 45}-06-01"),
             "genre" to JsonPrimitive(listOf("Sciencefiction, Avontuur", "Drama", "Komedie, Drama", "Sciencefiction", "Thriller")[if (i < 3) 0 else i % 5]),

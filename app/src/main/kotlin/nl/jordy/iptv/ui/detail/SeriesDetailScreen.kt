@@ -173,6 +173,8 @@ fun SeriesDetailScreen(onPlay: (PlayerRoute) -> Unit, vm: SeriesDetailViewModel 
         facts = facts(s.year, s.rating, info?.genre ?: s.genre, null) +
             listOfNotNull(nl.jordy.iptv.ui.components.seasonsLabel(seasons)),
         services = services,
+        // What the provider measured, else what the name says.
+        quality = info?.quality ?: nl.jordy.iptv.ui.components.bestQuality(s.badges.split(",")),
         plot = info?.plot ?: s.plot,
         actions = {
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {

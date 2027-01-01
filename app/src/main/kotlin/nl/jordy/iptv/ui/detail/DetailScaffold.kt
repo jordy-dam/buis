@@ -33,6 +33,7 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import nl.jordy.iptv.ui.components.SpotlightBackdrop
 import coil3.compose.AsyncImage
+import nl.jordy.iptv.ui.components.TagLabel
 import nl.jordy.iptv.ui.theme.Background
 import nl.jordy.iptv.ui.theme.SafeArea
 import nl.jordy.iptv.ui.theme.SurfaceColor
@@ -51,6 +52,8 @@ fun DetailScaffold(
     plot: String?,
     actions: @Composable () -> Unit,
     below: (@Composable ColumnScope.() -> Unit)? = null,
+    /** "4K", "1080p": a label between the services and the facts. */
+    quality: String? = null,
 ) {
     // A TV screen is only 540dp tall: with content below the hero, the hero has to shrink.
     val compact = below != null
@@ -65,13 +68,17 @@ fun DetailScaffold(
                 Spacer(Modifier.width(40.dp))
                 Column(Modifier.width(820.dp), verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 14.dp)) {
                     Text(title, style = if (compact) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.displaySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    if (facts.isNotEmpty() || services.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (facts.isNotEmpty() || services.isNotEmpty() || quality != null) Row(verticalAlignment = Alignment.CenterVertically) {
                         services.forEach {
                             Text(
                                 it,
                                 style = MaterialTheme.typography.titleMedium,
                                 modifier = Modifier.padding(end = 10.dp).background(SurfaceColor, RoundedCornerShape(6.dp)).padding(horizontal = 10.dp, vertical = 3.dp),
                             )
+                        }
+                        quality?.let {
+                            TagLabel(it)
+                            Spacer(Modifier.width(12.dp))
                         }
                         facts.forEachIndexed { i, f ->
                             if (i > 0) Text("   ·   ", style = MaterialTheme.typography.titleMedium, color = TextSecondary)
