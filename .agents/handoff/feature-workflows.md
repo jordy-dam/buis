@@ -29,6 +29,9 @@ sends exactly was not looked at). The grid takes the link from the film's detail
 about 40 films, all with a poster. Zoeken, Favorieten,
 Verder kijken and "Voor jou" do the same, and a sync no longer empties a poster that was there. "Voor jou" seen complete on
 the living-room tv; Zoeken and Favorieten on the emulator with the mock (two in three films without a link).
+"Leer mijn smaak" takes films without a link too and looks up the round's posters at its start: seen on the emulator with
+no poster in the whole catalog. That and the deadlock fix in own guides and calendars are installed
+on the bedroom tv (not looked at there), not yet in the living room: Netflix was playing.
 
 **Picture quality (27cd642):** label in front of the year on the detail screen. On the living-room tv 3 of 3 series show it
 (SD, SD, 1080p), 0 of 6 films: no size came with those and their names say nothing.
@@ -48,7 +51,7 @@ and on the TCL: about 50 frames per second, no visible jumps.
 - Favorieten › Programma's (`Shows`, schema 38): a real past episode on the subscription, an episode kept over a guide
   refresh, "Alle afleveringen bij Series".
 - Own guides: the starter guide with real channel names, on a kids profile, and a profile switch while ticking.
-  `GuideRepositoryTest` hangs now and then (1 min timeout, three different tests so far), passes when run again; cause unknown.
+  (`GuideRepositoryTest` no longer hangs: `create` waited for the profile inside a transaction that held the only connection.)
 - Zoeken after the ANR fix (f14245a, c1d2dd1): fast on the emulator (2.5 s for "john", was 13.6 s), not tried on a tv.
 - Card rows over the picture on a long OK (749cce6): the heart on a favourite, film cards with the real catalog, picture
   and check on an episode card, smoothness.
@@ -59,7 +62,7 @@ and on the TCL: about 50 frames per second, no visible jumps.
 **Yasper's tv:** Vibe offers "Overnemen van BUIS"; Jordy still has to press it. That wifi only receives 1-3 Mbit/s, so judge
 no stutter there until it is on a cable.
 
-**Last completed step:** the 16:17 release on both tvs with `install -r`; Films and the titles seen in the living room.
+**Last completed step:** the 16:41 release on the bedroom tv with `install -r`; the living room still has the 16:17 one; Films and the titles seen in the living room.
 
 **Mid-flight:** nothing.
 

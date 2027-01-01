@@ -238,12 +238,13 @@ object Taste {
      * carried widely), [CLASSICS] classics (rated 7.5 or more, from [classicUntil] or before) and
      * the rest from genres the round doesn't cover yet, mixed so the kinds take turns. Each kind is
      * a random pick among its best [POOL], so a second round brings other films. A kind the catalog
-     * can't fill is filled from the genre spread.
+     * can't fill is filled from the genre spread. [needsPoster]: for series, whose poster can't be looked up
+     * like a film's; leaving films out would drop most of the catalog (2027-01-01).
      */
-    fun probes(candidates: List<Film>, votedKeys: Set<String>, count: Int = 10, random: Random = Random.Default, thisYear: Int = java.time.Year.now().value, classicUntil: Int = CLASSIC_UNTIL): List<Film> {
+    fun probes(candidates: List<Film>, votedKeys: Set<String>, count: Int = 10, random: Random = Random.Default, thisYear: Int = java.time.Year.now().value, classicUntil: Int = CLASSIC_UNTIL, needsPoster: Boolean = false): List<Film> {
         // Real genres only, for every kind: a "genre" with a handful of titles is a recording ("F10",
         // "Kids"), and "TV Film" is mostly shows (wrestling), not films anyone has an opinion about.
-        val usable = candidates.filter { it.key !in votedKeys && it.genres.isNotEmpty() && it.posterUrl != null && (it.rating ?: 0.0) >= 6.0 }
+        val usable = candidates.filter { it.key !in votedKeys && it.genres.isNotEmpty() && (it.posterUrl != null || !needsPoster) && (it.rating ?: 0.0) >= 6.0 }
         val genreSize = usable.groupingBy { it.genres.first().lowercase() }.eachCount()
         val pool = usable.filter { f -> f.genres.none { it.lowercase() in notFilms } && (genreSize[f.genres.first().lowercase()] ?: 0) >= MIN_GENRE_FILMS }
         val seen = HashSet<String>()
@@ -429,6 +430,7 @@ class TasteRepository @Inject constructor(
         Taste.probes(
             candidates(type, p.preferredCountries.toList(), p.hideAdult), votedKeys, count,
             classicUntil = if (type == ContentType.SERIES) Taste.SERIES_CLASSIC_UNTIL else Taste.CLASSIC_UNTIL,
+            needsPoster = type == ContentType.SERIES,
         )
     }
 

@@ -177,13 +177,20 @@ class TasteTest {
     }
 
     @Test
-    fun `a round never repeats voted films and needs a poster`() {
-        val pool = (1..60).map { film("Film $it", listOf(listOf("Actie", "Drama", "Horror")[it % 3]), versions = it, year = 2015 + it % 10) } +
-            film("No poster", listOf("Western"), year = 2024).copy(posterUrl = null)
+    fun `a round never repeats voted films`() {
+        val pool = (1..60).map { film("Film $it", listOf(listOf("Actie", "Drama", "Horror")[it % 3]), versions = it, year = 2015 + it % 10) }
         val voted = pool.take(10).map { it.key }.toSet()
         val got = Taste.probes(pool, voted, random = Random(2), thisYear = 2026)
         assertEquals(10, got.map { it.key }.distinct().size)
-        assertTrue(got.none { it.key in voted || it.posterUrl == null })
+        assertTrue(got.none { it.key in voted })
+    }
+
+    @Test
+    fun `films without a poster in the list still make a full round, series without one stay out`() {
+        // The provider left the poster out for most films: a round of only the rest was nearly empty.
+        val pool = (1..60).map { film("Film $it", listOf(listOf("Actie", "Drama", "Horror")[it % 3]), versions = it, year = 2015 + it % 10).copy(posterUrl = null) }
+        assertEquals(10, Taste.probes(pool, emptySet(), random = Random(2), thisYear = 2026).size)
+        assertTrue(Taste.probes(pool, emptySet(), random = Random(2), thisYear = 2026, needsPoster = true).isEmpty())
     }
 
     @Test

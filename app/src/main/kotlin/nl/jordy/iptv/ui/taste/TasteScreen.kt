@@ -65,6 +65,9 @@ import nl.jordy.iptv.ui.TasteRoute
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.update
+import nl.jordy.iptv.data.repo.LibraryRepository
 import nl.jordy.iptv.data.repo.Taste
 import nl.jordy.iptv.data.repo.TasteRepository
 import nl.jordy.iptv.ui.components.PrimaryButton
@@ -89,7 +92,7 @@ data class TasteUiState(
 }
 
 @HiltViewModel
-class TasteViewModel @Inject constructor(savedState: SavedStateHandle, private val taste: TasteRepository) : ViewModel() {
+class TasteViewModel @Inject constructor(savedState: SavedStateHandle, private val taste: TasteRepository, private val library: LibraryRepository) : ViewModel() {
     /** Series instead of films: opened from "Series voor jou". */
     val series = savedState.toRoute<TasteRoute>().series
     private val type = if (series) ContentType.SERIES else ContentType.MOVIE
@@ -97,12 +100,25 @@ class TasteViewModel @Inject constructor(savedState: SavedStateHandle, private v
     private val _state = MutableStateFlow(TasteUiState())
     val state = _state.asStateFlow()
 
+    private var round: Job? = null
+
     init { more() }
 
     /** A fresh round of ten; films already answered don't come back. */
     fun more() {
         _state.value = TasteUiState()
-        viewModelScope.launch { _state.value = TasteUiState(films = taste.probes(type)) }
+        round?.cancel()
+        round = viewModelScope.launch {
+            val films = taste.probes(type)
+            _state.value = TasteUiState(films = films)
+            // All ten at once (two at a time, in order), so the next card has its poster before it's shown.
+            if (!series) films.filter { it.posterUrl == null }.forEach { f ->
+                launch {
+                    val url = library.poster(f.streamId) ?: return@launch
+                    _state.update { s -> s.copy(films = s.films?.map { if (it.key == f.key) it.copy(posterUrl = url) else it }) }
+                }
+            }
+        }
     }
 
     fun answer(vote: Int) {

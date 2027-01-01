@@ -489,4 +489,4 @@ Follow-up (same day, Jordy: "dan blijft tv bij mekaar"): no row of its own after
 **Decision:** a film without a usable poster link in the catalog gets the one from its details (`LibraryRepository.poster`), asked when its tile is on screen, two at a time, and kept in `movie.posterUrl`. An empty answer is asked again (3 times at most) and never stored: it used to overwrite the genre and rating that were there.
 **Why:** Jordy saw most film tiles empty. The app asked for no picture at all there: the daily sync had taken over a list without them. Series weren't affected.
 Follow-up (same day): every film tile does this (`rememberPoster`: Films, Zoeken, Favorieten, Verder kijken, "Voor jou"), and the background round for film details keeps the links of new films. A sync never empties a poster that was there (`CatalogSync.keepPosters`), also not in the full rewrite after an install.
-**Known limit:** "Leer mijn smaak" still skips a film until its link is known.
+"Leer mijn smaak" takes films without a link too and looks up the posters of the whole round at its start; series still need one (nothing to look it up with).
