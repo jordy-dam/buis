@@ -280,7 +280,7 @@ fun ShellScreen(
     } }
 
     if (confirmExit) {
-        ExitDialog(onExit = { activity?.finish() }, onDismiss = { confirmExit = false })
+        ExitDialog(onExit = { confirmExit = false; activity?.finish() }, onDismiss = { confirmExit = false })
     }
 }
 

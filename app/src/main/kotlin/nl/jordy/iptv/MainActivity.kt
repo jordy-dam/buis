@@ -10,13 +10,17 @@ import android.window.OnBackInvokedDispatcher
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModel
 import androidx.tv.material3.Surface
 import androidx.tv.material3.SurfaceDefaults
@@ -41,7 +45,9 @@ import nl.jordy.iptv.ui.AppNavHost
 import nl.jordy.iptv.data.profile.ProfileRepository
 import nl.jordy.iptv.ui.LoginRoute
 import nl.jordy.iptv.ui.intro.BuisIntro
+import nl.jordy.iptv.ui.intro.BuisOutro
 import nl.jordy.iptv.ui.intro.IntroSound
+import nl.jordy.iptv.ui.intro.OutroTimeline
 import nl.jordy.iptv.ui.ProfilesRoute
 import nl.jordy.iptv.ui.ShellRoute
 import nl.jordy.iptv.ui.SyncRoute
@@ -67,6 +73,10 @@ class MainActivity : ComponentActivity() {
     /** The key that skipped the intro, until it is let go: it must not press anything underneath. */
     private var skipKey = 0
 
+    /** The picture tube going out, on every way to close BUIS. Once on it stays on: the screen is black until Android takes it away. */
+    private var outro by mutableStateOf(false)
+    private var outroTime by mutableFloatStateOf(0f)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         intro = savedInstanceState == null && ValueAnimator.areAnimatorsEnabled()
@@ -83,11 +93,26 @@ class MainActivity : ComponentActivity() {
                     val start by vm.start.collectAsStateWithLifecycle()
                     // The first screen is built while the logo stands still, so the work doesn't show.
                     var build by remember { mutableStateOf(!intro) }
-                    if (build || !intro) start?.let { AppNavHost(it) }
+                    // The picture falls flat when BUIS closes.
+                    val falling = if (outro) Modifier.graphicsLayer { scaleY = OutroTimeline.picture(outroTime) } else Modifier
+                    Box(Modifier.fillMaxSize().then(falling)) {
+                        if (build || !intro) start?.let { AppNavHost(it) }
+                    }
                     if (intro) BuisIntro(ready = { start != null }, onLight = { sound?.play() }, onStill = { build = true }, onDone = { intro = false })
+                    if (outro) BuisOutro(time = { outroTime }, onTime = { outroTime = it }, onDone = { super.finish() })
                 }
             }
         }
+    }
+
+    /** Every way out of BUIS comes past here; it closes once the picture is out. */
+    override fun finish() {
+        if (outro) return
+        if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) || !ValueAnimator.areAnimatorsEnabled()) return super.finish()
+        skipIntro()
+        outro = true
+        // As with the intro: Back would otherwise still reach the screen underneath.
+        if (Build.VERSION.SDK_INT >= 33) onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_OVERLAY) {}
     }
 
     private fun skipIntro() {
@@ -115,6 +140,7 @@ class MainActivity : ComponentActivity() {
     @SuppressLint("RestrictedApi")
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         nl.jordy.iptv.data.settings.IdleClock.touch()
+        if (outro && event.keyCode !in VOLUME_KEYS) return true
         if (intro && event.action == KeyEvent.ACTION_DOWN && event.keyCode !in VOLUME_KEYS) {
             skipKey = event.keyCode
             skipIntro()
@@ -147,6 +173,8 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         skipIntro()
+        // Left halfway (Home key): no more frames come, so close now.
+        if (outro && !isFinishing) super.finish()
         kijkmodus.leave(recreating = isChangingConfigurations)
     }
 

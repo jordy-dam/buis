@@ -469,3 +469,9 @@ Follow-up (same day, Jordy: "dan blijft tv bij mekaar"): no row of its own after
 **Alternatives rejected:** emptying the picture cache every week (it already drops the longest unused when full; emptying it means downloading the same pictures again); filling up with unseen titles from the catalog (could show a kids' profile, or the room, something nobody picked); episode stills (spoilers); chrome letters like the logo with an antenna on the I (Jordy: clean and modern, a trick that only fits some titles).
 **Costs:** not over a paused film: that is the player, where the tv's own screensaver comes. A household that picked its own minutes in Instellingen keeps them. The Kijkmodus lamps stay down while it runs.
 **Revisit if:** 30 minutes keeps the room dark too long, or the slow movement stutters on the TCL.
+
+## 2026-12-31 — BUIS switches off like an old tube (BUIS Vibe)
+**Decision:** closing BUIS is the intro the other way round (`BuisOutro`): the picture falls flat into a line of light, the line shrinks to a dot, the dot goes out; 0.7 s, no sound. It sits in `MainActivity.finish()`, so every way out has it: "Afsluiten", "Naar bed" and Back on "Wie kijkt er?" and login. Not with the Home key (Android takes the screen at once) nor with animations off.
+**Why:** Jordy: "zap streepje naar punt en uit".
+**Costs:** closing takes 0.7 s longer; over a programme the sound goes on until the dot is out.
+**Revisit if:** he wants a sound with it, or it stutters on the TCL.

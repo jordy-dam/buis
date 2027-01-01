@@ -91,8 +91,8 @@ internal object IntroTimeline {
     fun part(t: Float, from: Float, to: Float) = ((t - from) / (to - from)).coerceIn(0f, 1f)
 }
 
-private val Beam = Color(0xFFDCEBFF)
-private val TubeBlue = Color(0xFF2F7BEA)
+internal val Beam = Color(0xFFDCEBFF)
+internal val TubeBlue = Color(0xFF2F7BEA)
 
 private fun easeOut(x: Float) = 1f - (1f - x) * (1f - x) * (1f - x)
 
@@ -148,4 +148,4 @@ private fun DrawScope.tube(t: Float, logo: ImageBitmap) {
 }
 
 /** Thickness in dp to strength: light around the line, without a blur the tv can't afford. */
-private val BeamLayers = listOf(22 to 0.08f, 14 to 0.14f, 8 to 0.25f, 3 to 1f)
+internal val BeamLayers = listOf(22 to 0.08f, 14 to 0.14f, 8 to 0.25f, 3 to 1f)
