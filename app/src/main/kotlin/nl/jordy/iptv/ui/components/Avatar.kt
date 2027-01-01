@@ -25,15 +25,14 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import nl.jordy.iptv.ui.theme.Background
-import nl.jordy.iptv.ui.theme.SurfaceRaised
 import nl.jordy.iptv.ui.theme.TextPrimary
 import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -106,7 +105,7 @@ fun AvatarTile(
                 scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
                 colors = ClickableSurfaceDefaults.colors(containerColor = Color.Transparent, focusedContainerColor = Color.Transparent),
             ) { AvatarCircle(name, avatar, size, symbol = symbol, face = face) }
-            AvatarMarks(size, badge, badgeDescription, gadget)
+            AvatarMarks(size, avatar, badge, badgeDescription, gadget)
         }
         Text(name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
     }
@@ -117,17 +116,21 @@ fun AvatarTile(
  * left and the [gadget] lower right, so the two never compete for one spot.
  */
 @Composable
-fun AvatarMarks(size: Dp, status: ImageVector? = null, statusDescription: String? = null, gadget: Int = 0) {
-    status?.let { AvatarBadge(it, statusDescription, size, lowerRight = false) }
-    AvatarGadgets.get(gadget)?.let { AvatarBadge(it, AvatarGadgets.name(gadget), size, lowerRight = true) }
+fun AvatarMarks(size: Dp, avatar: Int, status: ImageVector? = null, statusDescription: String? = null, gadget: Int = 0) {
+    status?.let { AvatarBadge(it, statusDescription, size, avatarColor(avatar), lowerRight = false) }
+    AvatarGadgets.get(gadget)?.let { AvatarBadge(it, AvatarGadgets.name(gadget), size, avatarColor(avatar), lowerRight = true) }
 }
 
+/** How dark the glass is. */
+private const val BADGE_GLASS = 0.5f
+
 /**
- * A small dark disc on the circle's edge at 45° (where a corner badge would fall off the round
- * avatar), ringed in the page colour so it reads on every avatar colour.
+ * A small disc on the circle's edge at 45° (where a corner badge would fall off the round avatar), like
+ * dark glass over the avatar's colour. Not really see-through: half of it lies outside the circle and would
+ * vanish against the page, and the white figure would shine through behind the white mark.
  */
 @Composable
-private fun AvatarBadge(icon: ImageVector, description: String?, avatar: Dp, lowerRight: Boolean) {
+private fun AvatarBadge(icon: ImageVector, description: String?, avatar: Dp, colour: Color, lowerRight: Boolean) {
     val badge = avatar * 0.34f
     // The point on the circle at 45°: r ± r·cos 45° from the top left, minus half the badge.
     val at = avatar * (if (lowerRight) 0.854f else 0.146f) - badge / 2
@@ -137,9 +140,7 @@ private fun AvatarBadge(icon: ImageVector, description: String?, avatar: Dp, low
             .zIndex(2f)
             .offset(at, at)
             .size(badge)
-            .background(Background, CircleShape)
-            .padding(2.dp)
-            .background(SurfaceRaised, CircleShape),
+            .background(lerp(colour, Background, BADGE_GLASS), CircleShape),
         contentAlignment = Alignment.Center,
     ) {
         Icon(icon, contentDescription = description, tint = TextPrimary, modifier = Modifier.size(badge * 0.6f))

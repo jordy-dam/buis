@@ -177,7 +177,7 @@ fun ProfileEditScreen(onDone: () -> Unit, vm: ProfileEditViewModel = hiltViewMod
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Box(Modifier.size(160.dp)) {
                 AvatarCircle(f.name, f.avatar, 160.dp, face = f.face)
-                AvatarMarks(160.dp, status, gadget = f.gadget)
+                AvatarMarks(160.dp, f.avatar, status, gadget = f.gadget)
             }
             Text(f.name.ifBlank { "Nieuw profiel" }, style = MaterialTheme.typography.headlineMedium)
         }
