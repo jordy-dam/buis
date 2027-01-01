@@ -4,6 +4,7 @@ import androidx.room.withTransaction
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -11,6 +12,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import nl.jordy.iptv.data.auth.CredentialStore
 import nl.jordy.iptv.data.db.AppDatabase
 import nl.jordy.iptv.data.db.EpisodeEntity
@@ -47,10 +50,27 @@ class LibraryRepository @Inject constructor(
         val c = credentials.current() ?: return null
         return runCatching { XtreamParser.movieInfo(client.get(c, "get_vod_info", "vod_id" to "$streamId")) }
             .getOrNull()?.also {
+                // An empty answer would wipe the details that are stored, and stay until the app restarts.
+                if (it.isEmpty) return@also
                 movieInfo[streamId] = it
                 // An opened film counts for the genre filter too; no need to fetch it again later.
                 db.movieInfo().upsert(it.toEntity(streamId, System.currentTimeMillis()))
             }
+    }
+
+    private val posterLookups = Semaphore(2)
+
+    /**
+     * The poster of a film the provider's list has none for (many of them since 2027-01-01): its details do.
+     * Kept in the catalog, so it is asked once. A few at a time, for a grid asks for a screen full.
+     */
+    suspend fun poster(streamId: Int): String? {
+        repeat(3) { attempt ->
+            if (attempt > 0) delay(2_000L * attempt)
+            val info = posterLookups.withPermit { movieInfo(streamId) }
+            if (info != null && !info.isEmpty) return info.posterUrl?.also { db.catalog().fillPoster(streamId, it) }
+        }
+        return null
     }
 
     fun clearCache() {

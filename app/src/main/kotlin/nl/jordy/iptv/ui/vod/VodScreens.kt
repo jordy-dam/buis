@@ -2,10 +2,12 @@ package nl.jordy.iptv.ui.vod
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -40,6 +42,8 @@ class MoviesViewModel @Inject constructor(db: AppDatabase, profiles: ProfileRepo
     val progress = library.positions(ContentType.MOVIE)
         .map { list -> list.filter { it.durationMs > 0 }.associate { it.itemId to it.positionMs.toFloat() / it.durationMs } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
+    suspend fun poster(m: MovieEntity) = library.poster(m.streamId)
 
     suspend fun spotlight(m: MovieEntity, ref: VodRef) = texts.movie(m, ref.labels())
 
@@ -78,9 +82,16 @@ fun MoviesScreen(onOpenMovie: (Int) -> Unit, vm: MoviesViewModel = hiltViewModel
     val favorites by vm.favorites.collectAsStateWithLifecycle()
     val progress by vm.progress.collectAsStateWithLifecycle()
     VodBrowser(vm, "films", large = { ref, m -> vm.spotlight(m, ref) }) { ref, movie, label, modifier ->
+        val poster by produceState(movie?.posterUrl, movie?.streamId, movie?.posterUrl) {
+            value = movie?.posterUrl
+            if (movie != null && value == null) {
+                delay(300) // not for what only scrolls by
+                value = vm.poster(movie)
+            }
+        }
         PosterTile(
             title = movie?.name.orEmpty(),
-            imageUrl = movie?.posterUrl,
+            imageUrl = poster,
             width = GridPosterWidth,
             label = label,
             favorite = ref.versionIds.any { it in favorites },
@@ -91,7 +102,7 @@ fun MoviesScreen(onOpenMovie: (Int) -> Unit, vm: MoviesViewModel = hiltViewModel
                 onOpenMovie(ref.id)
             },
             onLongClick = { movie?.let { vm.toggleFavorite(it, ref) } },
-            modifier = modifier.spot("${ref.id}", movie?.posterUrl) { (movie ?: vm.cached(ref.id))?.let { vm.spotlight(it, ref) } ?: Spotlight("${ref.id}", "") },
+            modifier = modifier.spot("${ref.id}", poster) { (movie ?: vm.cached(ref.id))?.let { vm.spotlight(it, ref) } ?: Spotlight("${ref.id}", "") },
         )
     }
 }

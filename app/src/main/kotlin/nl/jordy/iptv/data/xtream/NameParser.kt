@@ -34,6 +34,8 @@ object NameParser {
     private val domain = Regex("""\.TV\b""", RegexOption.IGNORE_CASE)
     private val decoration = Regex("""^[\s=#*─━_~$BARS-]+|[\s=#*─━_~$BARS-]+$""")
     private val spaces = Regex("""\s{2,}""")
+    // "Mission_ Cross 2": a name that was once a file name, where a colon isn't allowed.
+    private val lostColon = Regex("""(?<=[\p{L}\p{N}])_(?=\s)""")
 
     /** Trailing tags worth keeping as a badge, with the country they imply. */
     private val trailingTags = mapOf(
@@ -113,7 +115,7 @@ object NameParser {
             found.asReversed().map { if (it == "UHD") "4K" else it }.filter { keepHd || it != "HD" }.distinct().forEach(badges::add)
         }
 
-        val title = spaces.replace(decoration.replace(rest, ""), " ").trim()
+        val title = lostColon.replace(spaces.replace(decoration.replace(rest, ""), " ").trim(), ":")
         // "┃CAR┃ CARIBBEAN": the tag only abbreviates the name, so as a badge it repeats it.
         if (leadingBadge != null && leadingBadge.length >= 3 && title.uppercase().startsWith(leadingBadge)) badges.remove(leadingBadge)
         return ParsedName(

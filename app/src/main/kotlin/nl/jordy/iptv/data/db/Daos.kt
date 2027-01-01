@@ -69,6 +69,8 @@ interface CatalogDao {
 
     /** The latest films, for the speed test: the ones most likely to still be there. */
     @Query("SELECT * FROM movie GROUP BY streamId ORDER BY addedAt DESC LIMIT :limit") suspend fun newestMovies(limit: Int): List<MovieEntity>
+    /** For a film the catalog came without a poster for; stays until the provider changes the film. */
+    @Query("UPDATE movie SET posterUrl = :url WHERE streamId = :streamId AND posterUrl IS NULL") suspend fun fillPoster(streamId: Int, url: String)
     @Query("SELECT * FROM movie WHERE streamId IN (:ids) GROUP BY streamId")
     suspend fun moviesByIds(ids: List<Int>): List<MovieEntity>
 

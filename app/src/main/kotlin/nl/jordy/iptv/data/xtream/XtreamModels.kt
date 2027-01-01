@@ -69,7 +69,10 @@ data class MovieInfo(
     val releaseDate: String? = null,
     /** See [PictureQuality]. */
     val quality: String? = null,
-)
+) {
+    /** The provider answered with nothing about the film, as it does now and then when asked a lot at once. */
+    val isEmpty get() = listOfNotNull(plot, genre, cast, director, posterUrl, backdropUrl, rating).isEmpty()
+}
 
 data class Episode(
     val episodeId: Int,

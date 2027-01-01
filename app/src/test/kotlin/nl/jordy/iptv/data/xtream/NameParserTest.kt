@@ -165,4 +165,11 @@ class NameParserTest {
             assertEquals(it, false, NameParser.isAdult(it))
         }
     }
+
+    @Test
+    fun `an underscore that stands for a colon becomes one, others stay`() {
+        assertEquals("Mission: Cross 2", NameParser.parse("Mission_ Cross 2").title)
+        assertEquals("Face_Off", NameParser.parse("Face_Off").title)
+        assertEquals("Film", NameParser.parse("Film _").title)
+    }
 }

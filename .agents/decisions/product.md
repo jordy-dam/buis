@@ -479,7 +479,13 @@ Follow-up (same day, Jordy: "dan blijft tv bij mekaar"): no row of its own after
 ## 2027-01-01 — Picture quality on the detail screen of films and series (BUIS Vibe)
 **Decision:** a grey label in front of the year: 8K, 4K, 1080p, 1080i, 720p or SD (`PictureQuality`), from the size the provider measured (`info.video`); only without that the label from the name. It follows the chosen version; a series shows what most of its episodes are. Width counts too, so a widescreen film of 1920×800 is 1080p. Nothing known, no label.
 **Not:** on posters in the grids: the size comes with a film's details, and it isn't kept in the database, so 20,000 films would have to be asked again.
-**Revisit if:** the provider turns out not to send `video`, or Jordy wants to filter on 4K.
+**Seen on the tv (same day):** of 3 series all had it (SD, 1080p); of 6 films none, so films mostly show no label.
+**Revisit if:** Jordy wants to filter on 4K.
 
 ## 2027-01-01 — The marks on an avatar take its colour (BUIS Vibe)
 **Decision:** the small disc (gadget, kids, PIN) is a dark shade of the profile's colour instead of grey. **Alternatives rejected:** loose weapons and tools over the edge (Jordy: they don't blend with the faces); a see-through disc (looks like a bite out of the avatar).
+
+## 2027-01-01 — Posters the provider's film list leaves out (BUIS Vibe)
+**Decision:** a film without a usable poster link in the catalog gets the one from its details (`LibraryRepository.poster`), asked when its tile is on screen, two at a time, and kept in `movie.posterUrl`. An empty answer is asked again (3 times at most) and never stored: it used to overwrite the genre and rating that were there.
+**Why:** Jordy saw most film tiles empty. The app asked for no picture at all there: the daily sync had taken over a list without them. Series weren't affected.
+**Known limit:** the first sync after an install rewrites the catalog, so the links are asked again. Zoeken, Favorieten and "Voor jou" only have a poster once the film was seen in the Films grid.

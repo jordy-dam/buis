@@ -3,7 +3,7 @@
 ---
 session_date: 2027-01-01
 tool: Claude Code
-session_focus: The screensaver of BUIS Vibe redesigned (title and time only, Instrument Serif) and on both tvs; the outro committed.
+session_focus: Picture quality on the detail screen, missing film posters repaired, unseen titles in the screensaver; on both tvs.
 status: open
 claimed_by: ""
 ---
@@ -15,14 +15,25 @@ versionCode 3 / 0.3.0, DB schema 38. Decisions: `.agents/decisions/`. Everything
 
 | Tv | Address | BUIS Vibe |
 |---|---|---|
-| Living room, TCL (Android 14, wired) | `192.168.68.98`, MAC `d0:65:b3:b1:4c:82` | release of 2027-01-01 14:23 |
+| Living room, TCL (Android 14, wired) | `192.168.68.98`, MAC `d0:65:b3:b1:4c:82` | release of 2027-01-01 16:11 |
 | Bedroom, Google TV Streamer | `192.168.68.100` | the same APK (equal checksum), not opened there |
 | Yasper, Chromecast HD | `192.168.68.104` | release of 2026-12-31 15:03 |
 
-Addresses move: find a tv with `adb mdns services` or a scan of port 5555. The 14:23 APK holds the same code as
-b06acb6, but was built before that commit, so Instellingen → Versie shows an older hash.
+Addresses move: find a tv with `adb mdns services` or a scan of port 5555. The 16:11 APK holds the same code as
+this commit, but was built before it, so Instellingen → Versie shows an older hash.
 
 ## State
+
+**Posters at Films:** the provider's film list now has no usable poster link for many films (cause at the provider; what it
+sends exactly was not looked at). The grid takes the link from the film's details and keeps it. Seen in the living room on
+about 40 films, all with a poster. Limits: the first sync after an install drops the kept links, and Zoeken, Favorieten and
+"Voor jou" only have a poster once the film was seen in the Films grid.
+
+**Picture quality (27cd642):** label in front of the year on the detail screen. On the living-room tv 3 of 3 series show it
+(SD, SD, 1080p), 0 of 6 films: no size came with those and their names say nothing.
+
+**Also new:** two own titles, then one unseen title to taste in the screensaver (109e9f7, seen on the tv); avatar marks in a
+dark shade of the profile's colour (289ccd2, seen on the tv); "Mission_ Cross 2" reads "Mission: Cross 2".
 
 **Screensaver (b06acb6, on top of 3d039d0):** only the title and the time; title in Instrument Serif 40 sp, upper and lower
 case, left and right in turn; small line and time in Instrument Sans; square brackets become round; a dot in the profile's
@@ -36,7 +47,7 @@ and on the TCL: about 50 frames per second, no visible jumps.
 - Favorieten › Programma's (`Shows`, schema 38): a real past episode on the subscription, an episode kept over a guide
   refresh, "Alle afleveringen bij Series".
 - Own guides: the starter guide with real channel names, on a kids profile, and a profile switch while ticking.
-  `GuideRepositoryTest` "changing the ticks…" hung once (1 min timeout); not again in 600 repeats, cause unknown.
+  `GuideRepositoryTest` hangs now and then (1 min timeout, three different tests so far), passes when run again; cause unknown.
 - Zoeken after the ANR fix (f14245a, c1d2dd1): fast on the emulator (2.5 s for "john", was 13.6 s), not tried on a tv.
 - Card rows over the picture on a long OK (749cce6): the heart on a favourite, film cards with the real catalog, picture
   and check on an episode card, smoothness.
@@ -47,11 +58,13 @@ and on the TCL: about 50 frames per second, no visible jumps.
 **Yasper's tv:** Vibe offers "Overnemen van BUIS"; Jordy still has to press it. That wifi only receives 1-3 Mbit/s, so judge
 no stutter there until it is on a cable.
 
-**Last completed step:** 2027-01-01 14:25, the release on both tvs with `install -r`, the screensaver seen in the living room.
+**Last completed step:** the 16:11 release on both tvs with `install -r`; Films and the titles seen in the living room.
 
 **Mid-flight:** nothing.
 
 ## Next up
+- Posters in Zoeken, Favorieten and "Voor jou" for films without a link: fill them there too, and keep the links over a
+  catalog rebuild (`CatalogSync`, `rebuild`).
 0. BUIS Vibe, still to see on a real tv: the dot at a series with new episodes (none had any yet), the screensaver
    and closing (`BuisOutro`) in the bedroom, and everything under "Not seen on a device yet" above.
    Yasper's Chromecast HD still has the Vibe build of 31 Dec 15:03; update it only when Jordy asks.
