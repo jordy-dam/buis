@@ -98,6 +98,17 @@ class GuideRepositoryTest {
     private fun picked(id: Int) = PickedChannel(id, "Zender $id", null)
 
     @Test
+    fun `a guide with channels can be made before the profile has loaded`() = runTest {
+        profiles.ensureOne()
+        // A repository made this moment is still reading who is watching. Waiting for that inside the
+        // transaction hung for good: the transaction held the connection the reading needed.
+        repeat(50) { i ->
+            GuideRepository(db, ProfileRepository(db, SettingsStore(ApplicationProvider.getApplicationContext()))).create("Gids $i", listOf(picked(i)))
+        }
+        assertEquals(50, guides.guides.first().size)
+    }
+
+    @Test
     fun `a guide made from ticks keeps the order they were ticked in`() = runTest {
         profiles.ensureOne()
         val id = guides.create("Sport", listOf(picked(30), picked(10), picked(20)))

@@ -54,10 +54,11 @@ class CalendarRepository @Inject constructor(
         val url = Ics.normalizeUrl(input)
         val text = download(url)
         val now = System.currentTimeMillis()
+        val profile = profiles.currentId() // not in the transaction, see GuideRepository.create
         db.withTransaction {
             db.calendars().upsert(
                 CalendarEntity(
-                    profiles.currentId(), url, name?.takeIf { it.isNotBlank() } ?: Ics.name(text) ?: hostOf(url),
+                    profile, url, name?.takeIf { it.isNotBlank() } ?: Ics.name(text) ?: hostOf(url),
                     channel.streamId, channel.name, channel.categoryId, channel.logoUrl, channel.archiveDays > 0 || channel.catchup, now, now,
                 ),
             )
@@ -70,9 +71,12 @@ class CalendarRepository @Inject constructor(
         calendar.copy(streamId = channel.streamId, channelName = channel.name, categoryId = channel.categoryId, logoUrl = channel.logoUrl, hasArchive = channel.archiveDays > 0 || channel.catchup),
     )
 
-    suspend fun remove(url: String) = db.withTransaction {
-        db.calendars().delete(profiles.currentId(), url)
-        db.calendars().dropOrphanEvents()
+    suspend fun remove(url: String) {
+        val profile = profiles.currentId()
+        db.withTransaction {
+            db.calendars().delete(profile, url)
+            db.calendars().dropOrphanEvents()
+        }
     }
 
     /** Appointments from [from] to [until] for the watching profile, as reminders on each calendar's channel. */

@@ -58,15 +58,18 @@ class GuideRepository @Inject constructor(private val db: AppDatabase, private v
     val channelIds: Flow<Set<Int>> = guides.map { g -> g.flatMap { it.channels }.map { it.streamId }.toSet() }
 
     /** A blank name becomes "Mijn gids", or "Mijn gids 2" when there is one. Returns the new guide's id. */
-    suspend fun create(name: String): Long {
-        val profile = profiles.currentId()
+    suspend fun create(name: String): Long = create(profiles.currentId(), name)
+
+    private suspend fun create(profile: Long, name: String): Long {
         val now = dao.guidesNow(profile)
         return dao.insert(GuideEntity(profileId = profile, name = name.trim().ifEmpty { freeName(now.map { it.name }) }, position = now.size))
     }
 
     /** A new guide with its channels, in the order they were ticked. */
-    suspend fun create(name: String, channels: List<PickedChannel>): Long = db.withTransaction {
-        create(name).also { setChannels(it, channels) }
+    suspend fun create(name: String, channels: List<PickedChannel>): Long {
+        // Outside the transaction: it can wait for a query, which may need the connection the transaction holds.
+        val profile = profiles.currentId()
+        return db.withTransaction { create(profile, name).also { setChannels(it, channels) } }
     }
 
     /** "Mijn gids" for a profile that has no guide at all; nothing when it has one. */
