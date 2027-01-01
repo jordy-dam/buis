@@ -8,7 +8,6 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
@@ -19,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -36,7 +36,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
@@ -73,7 +72,6 @@ import nl.jordy.iptv.R
 import nl.jordy.iptv.ui.theme.BrandText
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
-import java.util.Locale
 
 private const val SHOW_MS = 14_000L
 private const val FADE_MS = 2_000
@@ -184,25 +182,35 @@ internal fun SlideView(s: Slide) {
     }
 }
 
-/** The screensaver's own letter, in one weight: bold was too heavy over a picture (Jordy). */
-private val LETTER = FontFamily(Font(R.font.instrument_sans_regular))
-private val TITLE = TextStyle(color = Color.White, fontFamily = LETTER, fontSize = 50.sp, letterSpacing = (-0.01).em, lineBreak = LineBreak.Heading)
-private val SUBTITLE = TITLE.copy(color = Color.White.copy(alpha = 0.7f), fontSize = 18.sp, letterSpacing = 0.04.em)
+/** The title in a narrow serif, everything small in its calm sans. */
+private val TITLE = TextStyle(
+    color = Color.White, fontFamily = FontFamily(Font(R.font.instrument_serif_regular)), fontSize = 40.sp,
+    letterSpacing = (-0.01).em, lineBreak = LineBreak.Heading,
+)
+private val SUBTITLE = TextStyle(
+    color = Color.White.copy(alpha = 0.7f), fontFamily = FontFamily(Font(R.font.instrument_sans_regular)), fontSize = 12.sp,
+    letterSpacing = 0.03.em, lineBreak = LineBreak.Heading,
+)
+private val TIME = SUBTITLE.copy(fontSize = 14.sp)
 private val TITLE_WIDTH = 720.dp
 
-/** "Drive - The Pretenders" is DRIVE with THE PRETENDERS under it: the name large, the rest small. A dash goes before a colon, for "Mission: Impossible - Fallout". */
+/**
+ * "Drive - The Pretenders" is Drive with The Pretenders under it: the name large, the rest small. A dash goes
+ * before a colon, for "Mission: Impossible - Fallout". The provider's "Bloodhounds [사냥개들]" gets round brackets.
+ */
 internal fun titleLines(title: String): Pair<String, String?> {
+    val whole = title.trim().replace('[', '(').replace(']', ')')
     for (mark in listOf(Regex("""\s+[-–—]\s+"""), Regex(""":\s+"""))) {
-        val parts = title.trim().split(mark, limit = 2)
+        val parts = whole.split(mark, limit = 2)
         if (parts.size == 2 && parts.all { it.isNotEmpty() }) return parts[0] to parts[1]
     }
-    return title.trim() to null
+    return whole to null
 }
 
 /** The picture first, then the title over it, which keeps growing a little for as long as it is there. */
 @Composable
 private fun TitleCard(still: Still, left: Boolean, modifier: Modifier) {
-    val (name, rest) = remember(still) { titleLines(still.title.uppercase(Locale.ROOT)) }
+    val (name, rest) = remember(still) { titleLines(still.title) }
     val show = remember { Animatable(0f) }
     val grow = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
@@ -218,35 +226,19 @@ private fun TitleCard(still: Still, left: Boolean, modifier: Modifier) {
         },
         horizontalAlignment = if (left) Alignment.Start else Alignment.End,
     ) {
-        // The star on the inside, so the letters keep to the edge.
+        // The dot on the inside, so the letters keep to the edge.
         Row {
-            if (still.fresh && !left) Star(Modifier.padding(top = 4.dp, end = 10.dp))
-            FittedText(name, TITLE, smallest = 36.sp, left, Modifier.weight(1f, fill = false))
-            if (still.fresh && left) Star(Modifier.padding(top = 4.dp, start = 10.dp))
+            if (still.fresh && !left) NewDot(Modifier.padding(end = 12.dp))
+            FittedText(name, TITLE, smallest = 32.sp, left, Modifier.weight(1f, fill = false))
+            if (still.fresh && left) NewDot(Modifier.padding(start = 12.dp))
         }
-        if (rest != null) FittedText(rest, SUBTITLE, smallest = 16.sp, left, Modifier.padding(top = 4.dp))
+        if (rest != null) FittedText(rest, SUBTITLE, smallest = 11.sp, left, Modifier.padding(top = 2.dp))
     }
 }
 
-/** New episodes: a four-pointed star in the profile's colour. */
+/** New episodes: a dot in the profile's colour, level with the middle of the first line. */
 @Composable
-private fun Star(modifier: Modifier) {
-    val color = BrandText
-    Canvas(modifier.size(20.dp)) {
-        val c = size.width / 2
-        val near = c * 0.14f
-        drawPath(
-            Path().apply {
-                moveTo(c, 0f)
-                quadraticTo(c + near, c - near, 2 * c, c)
-                quadraticTo(c + near, c + near, c, 2 * c)
-                quadraticTo(c - near, c + near, 0f, c)
-                quadraticTo(c - near, c - near, c, 0f)
-            },
-            color,
-        )
-    }
-}
+private fun NewDot(modifier: Modifier) = Box(modifier.padding(top = 22.dp).size(8.dp).background(BrandText, CircleShape))
 
 /** On one line as large as it fits, and on two once that would be smaller than [smallest]. */
 @Composable
@@ -285,5 +277,5 @@ private fun Clock(modifier: Modifier) {
         initialValue = -8f, targetValue = 8f,
         animationSpec = infiniteRepeatable(tween(60_000, easing = LinearEasing), RepeatMode.Reverse), label = "drift",
     )
-    Text(clock.format(now), style = SUBTITLE, modifier = modifier.graphicsLayer { translationX = drift * density; translationY = drift * density / 2 })
+    Text(clock.format(now), style = TIME, modifier = modifier.graphicsLayer { translationX = drift * density; translationY = drift * density / 2 })
 }

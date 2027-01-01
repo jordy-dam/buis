@@ -98,22 +98,22 @@ class DreamStillsTest {
     }
 
     @Test
-    fun `a series has its star from when episodes arrive until it is watched again`() = runTest {
+    fun `a series has its dot from when episodes arrive until it is watched again`() = runTest {
         profiles.ensureOne()
         val profile = profiles.currentId()
         db.catalog().upsertSeries(listOf(701, 702).map { SeriesEntity("2", it, "Serie $it", null, "http://host/$it.jpg", null, null, null, null, 0, 1) })
         // 702 is a favourite nobody watched: everything of it is unseen, nothing is news.
         listOf(701, 702).forEach { db.favorites().upsert(FavoriteEntity(profile, ContentType.SERIES, it, "Serie $it", null, 0)) }
         db.episodes().upsert((1..2).map { EpisodeEntity(7010 + it, 701, 1, it, "Aflevering $it", "mkv", null, null, null) })
-        suspend fun starred() = load { "" }.last().filter { it.fresh }.map { it.title }
+        suspend fun dotted() = load { "" }.last().filter { it.fresh }.map { it.title }
         fun seen(episode: Int, at: Long) = PlaybackPositionEntity(profile, ContentType.SERIES, episode, 600_000, 6_000_000, at)
 
         db.playback().upsert(seen(7011, at = 1_000))
-        assertEquals(emptyList<String>(), starred())
+        assertEquals(emptyList<String>(), dotted())
         listOf(701, 702).forEach { watching.episodesArrived(it, at = 2_000) }
-        assertEquals(listOf("Serie 701"), starred())
+        assertEquals(listOf("Serie 701"), dotted())
         db.playback().upsert(seen(7012, at = 3_000))
-        assertEquals(emptyList<String>(), starred())
+        assertEquals(emptyList<String>(), dotted())
     }
 
     @Test
@@ -121,6 +121,7 @@ class DreamStillsTest {
         assertEquals("Drive" to "The Pretenders", titleLines("Drive - The Pretenders"))
         assertEquals("Mission: Impossible" to "Fallout", titleLines("Mission: Impossible - Fallout"))
         assertEquals("Star Wars" to "Andor", titleLines("Star Wars: Andor"))
+        assertEquals("Bloodhounds (사냥개들)" to null, titleLines("Bloodhounds [사냥개들]"))
         assertEquals("Spider-Man" to null, titleLines("Spider-Man"))
         assertEquals("12:29" to null, titleLines("12:29"))
     }
