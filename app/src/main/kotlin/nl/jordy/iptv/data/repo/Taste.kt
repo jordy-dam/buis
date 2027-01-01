@@ -402,6 +402,17 @@ class TasteRepository @Inject constructor(
             }
         }
 
+    /**
+     * [count] picks at random from the [pool] best suggestions, for the screensaver: more than the row on Home
+     * shows, so they differ every evening. Never adult titles: nobody chose to have these on the screen.
+     */
+    suspend fun surprises(type: ContentType, count: Int, pool: Int = 60): List<Taste.Film> = withContext(Dispatchers.Default) {
+        val profile = profiles.currentId()
+        val countries = profiles.currentPrefs().preferredCountries.toList()
+        Taste.suggest(candidates(type, countries, hideAdult = true), voted(dao.all(profile)), watched(type, profile), pool)
+            .shuffled().take(count).map { it.film }
+    }
+
     /** "Meer zoals deze" for the film playing, itself first; only that one when its details are unknown. */
     suspend fun moreLike(streamId: Int, title: String): List<MoreLikeThis.Match> = withContext(Dispatchers.Default) {
         val p = profiles.currentPrefs()

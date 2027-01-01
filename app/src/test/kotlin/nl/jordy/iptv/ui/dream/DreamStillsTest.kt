@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
 import nl.jordy.iptv.data.auth.CredentialStore
 import nl.jordy.iptv.data.db.AppDatabase
+import nl.jordy.iptv.data.db.CategoryEntity
 import nl.jordy.iptv.data.db.EpisodeEntity
 import nl.jordy.iptv.data.db.FavoriteEntity
 import nl.jordy.iptv.data.db.MovieEntity
@@ -16,6 +17,8 @@ import nl.jordy.iptv.data.db.SeriesEntity
 import nl.jordy.iptv.data.profile.ProfileRepository
 import nl.jordy.iptv.data.repo.ContinueWatchingRepository
 import nl.jordy.iptv.data.repo.LibraryRepository
+import nl.jordy.iptv.data.repo.Taste
+import nl.jordy.iptv.data.repo.TasteRepository
 import nl.jordy.iptv.data.settings.SettingsStore
 import nl.jordy.iptv.data.xtream.ContentType
 import nl.jordy.iptv.data.xtream.XtreamClient
@@ -44,7 +47,7 @@ class DreamStillsTest {
         profiles = ProfileRepository(db, SettingsStore(context))
         val library = LibraryRepository(XtreamClient(OkHttpClient()), CredentialStore(context), db, profiles)
         watching = ContinueWatchingRepository(db, library, profiles, context)
-        dream = DreamStills(context, db, profiles, library, watching)
+        dream = DreamStills(context, db, profiles, library, watching, TasteRepository(db, profiles))
     }
 
     @After
@@ -114,6 +117,36 @@ class DreamStillsTest {
         assertEquals(listOf("Serie 701"), dotted())
         db.playback().upsert(seen(7012, at = 3_000))
         assertEquals(emptyList<String>(), dotted())
+    }
+
+    @Test
+    fun `unseen titles to the profile's taste come in between, never adult ones`() = runTest {
+        profiles.ensureOne()
+        val profile = profiles.currentId()
+        // Real names: numbered ones would count as parts of one series, which are suggested whatever their genre.
+        val names = mapOf(1 to "Deadwood", 2 to "Godless", 3 to "Hatfields", 11 to "Yellowstone", 12 to "Big Brother", 13 to "Saloon Girls")
+        fun series(id: Int, genre: String, category: String = "nl") =
+            SeriesEntity(category, id, names.getValue(id), null, "http://host/$id.jpg", null, genre, null, 2020, 0, 1)
+        db.catalog().upsertCategories(listOf(
+            CategoryEntity(ContentType.SERIES, "nl", "Series", 0, 1, country = "NL"),
+            CategoryEntity(ContentType.SERIES, "xxx", "XXX", 1, 1, country = "NL", adult = true),
+        ))
+        db.catalog().upsertSeries((1..3).map { series(it, "Western") } + series(11, "Western") + series(12, "Reality") + series(13, "Western", "xxx"))
+        (1..3).forEach { db.favorites().upsert(FavoriteEntity(profile, ContentType.SERIES, it, names.getValue(it), null, 0)) }
+        suspend fun titles() = load { "" }.last().map { it.title }
+
+        assertEquals("nothing is known of the taste yet", setOf("Deadwood", "Godless", "Hatfields"), titles().toSet())
+        val taste = TasteRepository(db, profiles)
+        (1..3).forEach { taste.vote(it, names.getValue(it), Taste.LIKE, type = ContentType.SERIES) }
+        val shown = titles()
+        assertEquals("the third picture is the surprise", "Yellowstone", shown[2])
+        assertEquals(setOf("Deadwood", "Godless", "Hatfields", "Yellowstone"), shown.toSet())
+    }
+
+    @Test
+    fun `a surprise comes after every two of your own`() {
+        assertEquals(listOf("a", "b", "1", "c", "2", "3"), DreamStills.mix(listOf("a", "b", "c"), listOf("1", "2", "3")))
+        assertEquals(listOf("a", "b", "1", "c", "d", "e"), DreamStills.mix(listOf("a", "b", "c", "d", "e"), listOf("1")))
     }
 
     @Test

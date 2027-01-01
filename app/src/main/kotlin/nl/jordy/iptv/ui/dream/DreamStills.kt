@@ -13,6 +13,7 @@ import nl.jordy.iptv.data.profile.ProfileRepository
 import nl.jordy.iptv.data.repo.ContinueWatchingRepository
 import nl.jordy.iptv.data.repo.LibraryRepository
 import nl.jordy.iptv.data.repo.Taste
+import nl.jordy.iptv.data.repo.TasteRepository
 import nl.jordy.iptv.data.xtream.Artwork
 import nl.jordy.iptv.data.xtream.ContentType
 import javax.inject.Inject
@@ -25,7 +26,8 @@ private val Context.stills by preferencesDataStore("stills")
 
 /**
  * What the screensaver shows: what the profile is watching first, then its favourite films and series,
- * then what it watched before.
+ * then what it watched before. After every [OWN_IN_A_ROW] of those comes one it hasn't seen, picked at
+ * random from what "Voor jou" would suggest; without thumbs or watched films there are none.
  *
  * A series brings its wide picture with the catalog. A film's has to be asked from the provider, so the
  * link is kept for good (also when there is none), and at most [MAX_LOOKUPS] new films are asked each time.
@@ -38,20 +40,28 @@ class DreamStills @Inject constructor(
     private val profiles: ProfileRepository,
     private val library: LibraryRepository,
     private val watching: ContinueWatchingRepository,
+    private val taste: TasteRepository,
 ) {
     /** First what is known on the device, then again for every film looked up. Ends when nothing more comes. */
     fun load(): Flow<List<Still>> = load { id -> library.movieInfo(id)?.let { it.backdropUrl.orEmpty() } }
 
     /** [lookup]: a film's wide picture, "" when it has none, null when the provider can't be reached. */
     internal fun load(lookup: suspend (Int) -> String?): Flow<List<Still>> = flow {
-        val picks = picks()
+        val own = picks()
+        var surprises = emptyList<Pick>()
         val known = context.stills.data.first().asMap().entries.associate { (k, v) -> k.name to v as String }.toMutableMap()
-        fun stills() = picks.mapNotNull { p ->
+        fun List<Pick>.stills() = mapNotNull { p ->
             val url = p.url ?: p.film?.let { known["$it"] }
             if (url.isNullOrBlank()) null else Still(p.title, Artwork.still(url), p.fresh)
         }
+        // Mixed after the pictures are known, so a film without one leaves no gap in the turns.
+        fun stills() = mix(own.stills(), surprises.stills())
+        // The taste goes through the whole catalog: the first pictures don't wait for it.
         emit(stills())
-        for (film in picks.mapNotNull { it.film }.filter { "$it" !in known }.take(MAX_LOOKUPS)) {
+        surprises = surprises(own)
+        if (surprises.isNotEmpty()) emit(stills())
+        // The profile's own films are asked first.
+        for (film in (own + surprises).mapNotNull { it.film }.filter { "$it" !in known }.take(MAX_LOOKUPS)) {
             val url = lookup(film) ?: break
             known["$film"] = url
             context.stills.edit { it[stringPreferencesKey("$film")] = url }
@@ -90,7 +100,26 @@ class DreamStills @Inject constructor(
         return (watching.shuffled() + favourites.shuffled() + watched.shuffled()).distinctBy { it.title.lowercase() }
     }
 
+    private suspend fun surprises(own: List<Pick>): List<Pick> {
+        val films = taste.surprises(ContentType.MOVIE, SURPRISES).map { Pick(Taste.displayTitle(it.title, it.year), film = it.streamId) }
+        val series = taste.surprises(ContentType.SERIES, SURPRISES).mapNotNull { f ->
+            db.catalog().series(f.streamId)?.let { Pick(Taste.displayTitle(it.name, it.year), url = it.backdropUrl) }
+        }
+        val shown = own.mapTo(HashSet()) { it.title.lowercase() }
+        return (films + series).filter { shown.add(it.title.lowercase()) }.shuffled()
+    }
+
     internal companion object {
+        const val OWN_IN_A_ROW = 2
+        /** Films, and as many series. */
+        const val SURPRISES = 10
+
+        /** Two of [own], one of [surprises], and so on; what is left of either comes at the end. */
+        fun <T> mix(own: List<T>, surprises: List<T>): List<T> {
+            val turns = own.chunked(OWN_IN_A_ROW)
+            return turns.flatMapIndexed { i, two -> two + listOfNotNull(surprises.getOrNull(i)) } + surprises.drop(turns.size)
+        }
+
         const val MAX_LOOKUPS = 10
         const val MAX_WATCHED = 40
     }
