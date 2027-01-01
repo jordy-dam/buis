@@ -68,7 +68,7 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Wallpaper
 import androidx.compose.ui.window.DialogProperties
-import nl.jordy.iptv.ui.dream.DreamScreen
+import nl.jordy.iptv.ui.dream.DreamOverlay
 import nl.jordy.iptv.ui.dream.DreamStills
 import nl.jordy.iptv.player.TrackLabels
 import nl.jordy.iptv.data.subs.OpenSubtitles
@@ -197,7 +197,7 @@ class SettingsViewModel @Inject constructor(
     val waits = waitRepo.waits.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     fun stopWaiting(term: String) = viewModelScope.launch { waitRepo.remove(term) }
 
-    /** Debug builds: the screensaver's posters, for its preview. */
+    /** The screensaver's pictures, to start it by hand. */
     fun dreamStills() = dream.load()
 
     val followTerms = follows.terms.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
@@ -465,7 +465,7 @@ fun SettingsScreen(onRefreshCatalog: () -> Unit, onLoggedOut: () -> Unit, onEdit
         Section.CATALOG to (state.lastSync?.let { "Bijgewerkt $it" } ?: "Nog nooit opgehaald"),
         Section.HOME to bioscoopSummary(haLogin, bioscoop),
         Section.ACCOUNT to "Versie ${BuildConfig.VERSION_NAME} · uitloggen",
-        Section.DEV to "EPG en screensaver",
+        Section.DEV to "EPG",
     )
     Row(horizontalArrangement = Arrangement.spacedBy(28.dp)) {
         Column(
@@ -555,6 +555,7 @@ fun SettingsScreen(onRefreshCatalog: () -> Unit, onLoggedOut: () -> Unit, onEdit
                         value = nl.jordy.iptv.data.settings.IdleTestbeeldStore.label(idleMinutes),
                         onClick = vm::cycleIdleMinutes,
                     )
+                    SettingRow("Screensaver bekijken", onClick = { dreamPreview = true }, leading = Icons.Filled.Wallpaper)
                 }
                 Section.FOLLOWING -> {
                     SettingRow("Volgen", "Zoektermen voor de gids; BUIS meldt het als iets bijna begint.", leading = Icons.Filled.Visibility, value = followTerms.joinToString(", ").ifEmpty { "Niets" }, onClick = { editFollows = true }, modifier = top)
@@ -638,15 +639,14 @@ fun SettingsScreen(onRefreshCatalog: () -> Unit, onLoggedOut: () -> Unit, onEdit
                 }
                 Section.DEV -> {
                     SettingRow("EPG controleren", epgCheck, onClick = vm::checkEpg, leading = Icons.Filled.BugReport, modifier = top)
-                    SettingRow("Screensaver bekijken", onClick = { dreamPreview = true }, leading = Icons.Filled.Wallpaper)
                 }
             }
         }
     }
 
     if (dreamPreview) {
-        Dialog(onDismissRequest = { dreamPreview = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-            DreamScreen(remember { vm.dreamStills() })
+        Dialog(onDismissRequest = { dreamPreview = false }, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+            DreamOverlay(remember { vm.dreamStills() }, onNothing = { dreamPreview = false }, onDone = { dreamPreview = false })
         }
     }
 

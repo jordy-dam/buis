@@ -73,6 +73,8 @@ sealed interface ContinueEntry {
 }
 
 private val Context.continueHidden by preferencesDataStore("continue_hidden")
+/** Series id → when BUIS last found episodes at the provider that weren't there before, epoch ms. */
+private val Context.episodesArrived by preferencesDataStore("episodes_arrived")
 
 /** "Verder kijken" on Home: films halfway, and per series one tile, also when the next episode hasn't been started. */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -129,8 +131,25 @@ class ContinueWatchingRepository @Inject constructor(
         for (s in done) {
             asked[s.id] = now
             val info = library.refreshSeries(s.id) ?: continue
-            if (info.episodes.size > s.episodes.size) refreshed.update { it + 1 }
+            if (info.episodes.size > s.episodes.size) {
+                episodesArrived(s.id, now)
+                refreshed.update { it + 1 }
+            }
         }
+    }
+
+    internal suspend fun episodesArrived(seriesId: Int, at: Long) {
+        context.episodesArrived.edit { it[longPreferencesKey("$seriesId")] = at }
+    }
+
+    /** Series this profile watches that got new episodes since it last watched them. Watching on ends it. */
+    suspend fun withNewEpisodes(): Set<Int> {
+        val arrived = context.episodesArrived.data.first().asMap().entries.associate { (k, v) -> k.name.toInt() to v as Long }
+        if (arrived.isEmpty()) return emptySet()
+        val watched = db.playback().watchedEpisodeRows(profiles.currentId()).first().groupBy({ it.seriesId }, { it.episodeId to it.at }).mapValues { it.value.toMap() }
+        return seriesOf(library.recentPositions(POSITIONS).first(), watched)
+            .filter { s -> (arrived[s.id] ?: 0) > ContinueSeries.lastActivity(s.positions.values, s.watchedAt.values) }
+            .map { it.id }.toSet()
     }
 
     /** Long OK → Verwijderen: a film forgets its position; a series stays away until it's watched again. */

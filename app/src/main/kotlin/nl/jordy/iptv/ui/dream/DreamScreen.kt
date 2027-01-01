@@ -8,13 +8,16 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -25,11 +28,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.KeyEventType
@@ -37,12 +45,18 @@ import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -54,17 +68,19 @@ import coil3.request.SuccessResult
 import coil3.toBitmap
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.launch
 import nl.jordy.iptv.R
 import nl.jordy.iptv.ui.theme.BrandText
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 private const val SHOW_MS = 14_000L
 private const val FADE_MS = 2_000
 /** After this the tv may do what it normally does: its own screensaver, then standby. */
 private const val HOLD_SCREEN_MS = 30 * 60_000L
 
-private class Slide(val still: Still, val image: ImageBitmap, val number: Int)
+internal class Slide(val still: Still, val image: ImageBitmap, val number: Int)
 
 /**
  * The screensaver over the app: [DreamScreen] until a key is let go. Not on the press: the release would
@@ -95,8 +111,8 @@ internal fun DreamOverlay(stills: Flow<List<Still>>, onNothing: () -> Unit, onDo
 }
 
 /**
- * Wide pictures of what the profile watches, filling the screen and moving in slowly, with the title, what
- * is known about it and the time. [onNothing]: there is no picture to show at all.
+ * Wide pictures of what the profile watches, filling the screen and moving in slowly, each with its title
+ * like the title card of a film, low on the left and the right in turn, and the time small in the other corner. [onNothing]: there is no picture to show at all.
  */
 @Composable
 internal fun DreamScreen(stills: Flow<List<Still>>, onNothing: () -> Unit = {}) {
@@ -129,19 +145,29 @@ internal fun DreamScreen(stills: Flow<List<Still>>, onNothing: () -> Unit = {}) 
     }
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         Crossfade(slide, animationSpec = tween(FADE_MS), label = "still") { s -> if (s != null) SlideView(s) }
-        Clock(Modifier.align(if ((slide?.number ?: 0) % 2 == 0) Alignment.BottomEnd else Alignment.BottomStart))
     }
 }
 
+/** The same for every picture, so films with very different colours look like one series: a little less colour, deeper blacks. */
+private val GRADE = ColorFilter.colorMatrix(
+    ColorMatrix().apply {
+        setToSaturation(0.9f)
+        for (row in 0..2) {
+            for (column in 0..2) this[row, column] *= 1.05f
+            this[row, 4] = -14f
+        }
+    },
+)
+
 @Composable
-private fun SlideView(s: Slide) {
+internal fun SlideView(s: Slide) {
     // Even ones move in, odd ones out. Longer than a slide lasts, so it still moves while it fades away.
     val move = remember { Animatable(0f) }
     LaunchedEffect(Unit) { move.animateTo(1f, tween((SHOW_MS + 2 * FADE_MS).toInt(), easing = LinearEasing)) }
     val even = s.number % 2 == 0
     Box(Modifier.fillMaxSize()) {
         Image(
-            s.image, contentDescription = null, contentScale = ContentScale.Crop,
+            s.image, contentDescription = null, contentScale = ContentScale.Crop, colorFilter = GRADE,
             modifier = Modifier.fillMaxSize().graphicsLayer {
                 val p = if (even) move.value else 1f - move.value
                 scaleX = 1.03f + 0.09f * p
@@ -149,42 +175,103 @@ private fun SlideView(s: Slide) {
                 translationX = size.width * 0.012f * (if (even) p else -p)
             },
         )
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.35f to Color.Transparent, 0.72f to Color.Black.copy(alpha = 0.55f), 1f to Color.Black.copy(alpha = 0.92f))))
-        Column(
-            Modifier.align(if (even) Alignment.BottomStart else Alignment.BottomEnd).padding(horizontal = 48.dp, vertical = 36.dp).widthIn(max = 700.dp),
-            horizontalAlignment = if (even) Alignment.Start else Alignment.End,
-        ) { Words(s.still, if (even) TextAlign.Start else TextAlign.End) }
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.5f to Color.Transparent, 0.8f to Color.Black.copy(alpha = 0.5f), 1f to Color.Black.copy(alpha = 0.85f))))
+        Box(Modifier.fillMaxSize().drawBehind {
+            drawRect(Brush.radialGradient(0.45f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.5f), radius = size.maxDimension * 0.6f))
+        })
+        TitleCard(s.still, even, Modifier.align(if (even) Alignment.BottomStart else Alignment.BottomEnd).padding(horizontal = 56.dp, vertical = 48.dp))
+        Clock(Modifier.align(if (even) Alignment.BottomEnd else Alignment.BottomStart).padding(horizontal = 56.dp, vertical = 48.dp))
     }
 }
 
 /** The screensaver's own letter, in one weight: bold was too heavy over a picture (Jordy). */
-private val OUTFIT = FontFamily(Font(R.font.outfit_regular))
+private val LETTER = FontFamily(Font(R.font.instrument_sans_regular))
+private val TITLE = TextStyle(color = Color.White, fontFamily = LETTER, fontSize = 50.sp, letterSpacing = (-0.01).em, lineBreak = LineBreak.Heading)
+private val SUBTITLE = TITLE.copy(color = Color.White.copy(alpha = 0.7f), fontSize = 18.sp, letterSpacing = 0.04.em)
+private val TITLE_WIDTH = 720.dp
 
-/** The title large, then the facts in the profile's own colour, then who made it. */
+/** "Drive - The Pretenders" is DRIVE with THE PRETENDERS under it: the name large, the rest small. A dash goes before a colon, for "Mission: Impossible - Fallout". */
+internal fun titleLines(title: String): Pair<String, String?> {
+    for (mark in listOf(Regex("""\s+[-–—]\s+"""), Regex(""":\s+"""))) {
+        val parts = title.trim().split(mark, limit = 2)
+        if (parts.size == 2 && parts.all { it.isNotEmpty() }) return parts[0] to parts[1]
+    }
+    return title.trim() to null
+}
+
+/** The picture first, then the title over it, which keeps growing a little for as long as it is there. */
 @Composable
-private fun Words(s: Still, align: TextAlign) {
-    val size = when {
-        s.title.length <= 16 -> 68.sp
-        s.title.length <= 30 -> 52.sp
-        s.title.length <= 50 -> 40.sp
-        else -> 32.sp
+private fun TitleCard(still: Still, left: Boolean, modifier: Modifier) {
+    val (name, rest) = remember(still) { titleLines(still.title.uppercase(Locale.ROOT)) }
+    val show = remember { Animatable(0f) }
+    val grow = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        launch { grow.animateTo(1f, tween((SHOW_MS + 2 * FADE_MS).toInt(), easing = LinearEasing)) }
+        show.animateTo(1f, tween(FADE_MS, delayMillis = FADE_MS / 2))
+    }
+    Column(
+        modifier.graphicsLayer {
+            alpha = show.value
+            transformOrigin = TransformOrigin(if (left) 0f else 1f, 1f)
+            scaleX = 0.96f + 0.04f * grow.value
+            scaleY = scaleX
+        },
+        horizontalAlignment = if (left) Alignment.Start else Alignment.End,
+    ) {
+        // The star on the inside, so the letters keep to the edge.
+        Row {
+            if (still.fresh && !left) Star(Modifier.padding(top = 4.dp, end = 10.dp))
+            FittedText(name, TITLE, smallest = 36.sp, left, Modifier.weight(1f, fill = false))
+            if (still.fresh && left) Star(Modifier.padding(top = 4.dp, start = 10.dp))
+        }
+        if (rest != null) FittedText(rest, SUBTITLE, smallest = 16.sp, left, Modifier.padding(top = 4.dp))
+    }
+}
+
+/** New episodes: a four-pointed star in the profile's colour. */
+@Composable
+private fun Star(modifier: Modifier) {
+    val color = BrandText
+    Canvas(modifier.size(20.dp)) {
+        val c = size.width / 2
+        val near = c * 0.14f
+        drawPath(
+            Path().apply {
+                moveTo(c, 0f)
+                quadraticTo(c + near, c - near, 2 * c, c)
+                quadraticTo(c + near, c + near, c, 2 * c)
+                quadraticTo(c - near, c + near, 0f, c)
+                quadraticTo(c - near, c - near, c, 0f)
+            },
+            color,
+        )
+    }
+}
+
+/** On one line as large as it fits, and on two once that would be smaller than [smallest]. */
+@Composable
+private fun FittedText(text: String, style: TextStyle, smallest: TextUnit, left: Boolean, modifier: Modifier = Modifier) {
+    val measurer = rememberTextMeasurer()
+    val room = with(LocalDensity.current) { TITLE_WIDTH.toPx() }
+    val size = remember(text, style, room) {
+        val wide = measurer.measure(text, style, softWrap = false, maxLines = 1).size.width
+        (style.fontSize.value * minOf(1f, 0.98f * room / wide)).coerceAtLeast(smallest.value).sp
+    }
+    // Some Android versions put half the letter spacing at the ends of a line too. Out of the way, or the two lines don't line up.
+    val inset = remember(size, style) {
+        val one = style.copy(fontSize = size)
+        (measurer.measure("I", one).size.width - measurer.measure("I", one.copy(letterSpacing = 0.em)).size.width) / 2f
     }
     Text(
-        s.title, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = align,
-        fontFamily = OUTFIT, fontSize = size, lineHeight = size * 1.05f,
-    )
-    if (s.facts.isNotEmpty()) Text(
-        s.facts.replace(" · ", "  ·  "), color = BrandText, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = align,
-        fontFamily = OUTFIT, fontSize = 20.sp, modifier = Modifier.padding(top = 8.dp),
-    )
-    if (s.people.isNotEmpty()) Text(
-        s.people.replace(" · ", "  ·  "), color = Color.White.copy(alpha = 0.75f), maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = align,
-        fontFamily = OUTFIT, fontSize = 16.sp, modifier = Modifier.padding(top = 4.dp),
+        text, style = style.copy(fontSize = size, lineHeight = size * 1.15f, textAlign = if (left) TextAlign.Start else TextAlign.End),
+        maxLines = 2, overflow = TextOverflow.Ellipsis,
+        modifier = modifier.widthIn(max = TITLE_WIDTH).graphicsLayer { translationX = if (left) -inset else inset },
     )
 }
 
 private val clock = DateTimeFormatter.ofPattern("HH:mm")
 
+/** Small, on the line the title card ends on. */
 @Composable
 private fun Clock(modifier: Modifier) {
     val now by produceState(LocalTime.now()) {
@@ -198,8 +285,5 @@ private fun Clock(modifier: Modifier) {
         initialValue = -8f, targetValue = 8f,
         animationSpec = infiniteRepeatable(tween(60_000, easing = LinearEasing), RepeatMode.Reverse), label = "drift",
     )
-    Text(
-        clock.format(now), color = Color.White.copy(alpha = 0.85f), fontFamily = OUTFIT, fontSize = 30.sp,
-        modifier = modifier.padding(horizontal = 48.dp, vertical = 36.dp).graphicsLayer { translationX = drift * density; translationY = drift * density / 2 },
-    )
+    Text(clock.format(now), style = SUBTITLE, modifier = modifier.graphicsLayer { translationX = drift * density; translationY = drift * density / 2 })
 }

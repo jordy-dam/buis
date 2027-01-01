@@ -8,12 +8,13 @@ import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
 import nl.jordy.iptv.data.auth.CredentialStore
 import nl.jordy.iptv.data.db.AppDatabase
+import nl.jordy.iptv.data.db.EpisodeEntity
 import nl.jordy.iptv.data.db.FavoriteEntity
 import nl.jordy.iptv.data.db.MovieEntity
-import nl.jordy.iptv.data.db.MovieInfoEntity
 import nl.jordy.iptv.data.db.PlaybackPositionEntity
 import nl.jordy.iptv.data.db.SeriesEntity
 import nl.jordy.iptv.data.profile.ProfileRepository
+import nl.jordy.iptv.data.repo.ContinueWatchingRepository
 import nl.jordy.iptv.data.repo.LibraryRepository
 import nl.jordy.iptv.data.settings.SettingsStore
 import nl.jordy.iptv.data.xtream.ContentType
@@ -33,6 +34,7 @@ class DreamStillsTest {
     private lateinit var db: AppDatabase
     private lateinit var profiles: ProfileRepository
     private lateinit var dream: DreamStills
+    private lateinit var watching: ContinueWatchingRepository
     private val asked = mutableListOf<Int>()
 
     @Before
@@ -40,7 +42,9 @@ class DreamStillsTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).allowMainThreadQueries().build()
         profiles = ProfileRepository(db, SettingsStore(context))
-        dream = DreamStills(context, db, profiles, LibraryRepository(XtreamClient(OkHttpClient()), CredentialStore(context), db, profiles))
+        val library = LibraryRepository(XtreamClient(OkHttpClient()), CredentialStore(context), db, profiles)
+        watching = ContinueWatchingRepository(db, library, profiles, context)
+        dream = DreamStills(context, db, profiles, library, watching)
     }
 
     @After
@@ -94,13 +98,30 @@ class DreamStillsTest {
     }
 
     @Test
-    fun `the words under a film come from what its lookup brought`() = runTest {
-        favouriteFilms(501..501)
-        val still = load { id ->
-            db.movieInfo().upsert(MovieInfoEntity(id, "Actie, Drama", "Een, Twee, Drie, Vier", "Regisseur, Ander", null, 8.4, 0, durationSecs = 8_880))
-            "http://host/$id.jpg"
-        }.last().single()
-        assertTrue(still.facts, still.facts.contains("8,4") && still.facts.contains("2 u 28 min"))
-        assertEquals("Regie Regisseur · Met Een, Twee, Drie", still.people)
+    fun `a series has its star from when episodes arrive until it is watched again`() = runTest {
+        profiles.ensureOne()
+        val profile = profiles.currentId()
+        db.catalog().upsertSeries(listOf(701, 702).map { SeriesEntity("2", it, "Serie $it", null, "http://host/$it.jpg", null, null, null, null, 0, 1) })
+        // 702 is a favourite nobody watched: everything of it is unseen, nothing is news.
+        listOf(701, 702).forEach { db.favorites().upsert(FavoriteEntity(profile, ContentType.SERIES, it, "Serie $it", null, 0)) }
+        db.episodes().upsert((1..2).map { EpisodeEntity(7010 + it, 701, 1, it, "Aflevering $it", "mkv", null, null, null) })
+        suspend fun starred() = load { "" }.last().filter { it.fresh }.map { it.title }
+        fun seen(episode: Int, at: Long) = PlaybackPositionEntity(profile, ContentType.SERIES, episode, 600_000, 6_000_000, at)
+
+        db.playback().upsert(seen(7011, at = 1_000))
+        assertEquals(emptyList<String>(), starred())
+        listOf(701, 702).forEach { watching.episodesArrived(it, at = 2_000) }
+        assertEquals(listOf("Serie 701"), starred())
+        db.playback().upsert(seen(7012, at = 3_000))
+        assertEquals(emptyList<String>(), starred())
+    }
+
+    @Test
+    fun `only a separate part of a title goes on the small line`() {
+        assertEquals("Drive" to "The Pretenders", titleLines("Drive - The Pretenders"))
+        assertEquals("Mission: Impossible" to "Fallout", titleLines("Mission: Impossible - Fallout"))
+        assertEquals("Star Wars" to "Andor", titleLines("Star Wars: Andor"))
+        assertEquals("Spider-Man" to null, titleLines("Spider-Man"))
+        assertEquals("12:29" to null, titleLines("12:29"))
     }
 }
