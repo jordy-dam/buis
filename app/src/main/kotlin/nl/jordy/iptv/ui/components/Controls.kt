@@ -264,6 +264,28 @@ fun Modifier.ignoreHeldKey(): Modifier {
     }
 }
 
+/**
+ * Holding OK anywhere in here does [onHold], before the focused button sees it: that one acts on release,
+ * so the rest of a held press is swallowed. A short press passes untouched. Only a press that went down
+ * while [enabled] counts, so an OK that was already held when this came up does nothing.
+ */
+@Composable
+fun Modifier.onHoldOk(enabled: () -> Boolean, onHold: () -> Unit): Modifier {
+    // Not read while drawing, so plain flags: 0 is down in here, 1 is held.
+    val press = remember { booleanArrayOf(false, false) }
+    return onPreviewKeyEvent { e ->
+        val code = e.nativeKeyEvent.keyCode
+        if (code != android.view.KeyEvent.KEYCODE_DPAD_CENTER && code != android.view.KeyEvent.KEYCODE_ENTER) return@onPreviewKeyEvent false
+        when {
+            e.type == KeyEventType.KeyUp -> press[1].also { press.fill(false) }
+            e.nativeKeyEvent.repeatCount == 0 -> { press[0] = enabled(); press[1] = false; false }
+            press[1] -> true
+            press[0] && enabled() -> { press[1] = true; onHold(); true }
+            else -> false
+        }
+    }
+}
+
 /** Next to the heart on film and series details: seen or not. Filled with the accent when seen, like the check on posters. */
 @Composable
 fun WatchedButton(watched: Boolean, onToggle: () -> Unit, modifier: Modifier = Modifier) = IconButton(

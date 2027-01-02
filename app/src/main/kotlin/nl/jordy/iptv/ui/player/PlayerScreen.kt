@@ -140,6 +140,7 @@ import androidx.compose.material.icons.filled.SwapHoriz
 import nl.jordy.iptv.ui.components.IconButton
 import nl.jordy.iptv.ui.components.Focus
 import nl.jordy.iptv.ui.components.ignoreHeldKey
+import nl.jordy.iptv.ui.components.onHoldOk
 import nl.jordy.iptv.ui.components.ProgressBar
 import nl.jordy.iptv.ui.components.progress
 import nl.jordy.iptv.ui.theme.SurfaceRaised
@@ -185,8 +186,8 @@ private enum class Choice { AUDIO, SUBTITLES, VERSIONS }
  * the title with info, sound and subtitles, at the bottom the progress line and the playing controls.
  * Two modes, never mixed: without the buttons Up/Down zap (live), Left/Right open the controls on the
  * progress line with the first step taken (a film) or on −10/+10 (live), and OK opens them on
- * play/pause, pausing a film at once; a long OK opens the channels as cards ([ChannelCarousel]), a series' episodes ([EpisodeCarousel])
- * or films like this one ([FilmCarousel]). From then on every arrow
+ * play/pause, pausing a film at once; a long OK, with the buttons too, opens the channels as cards ([ChannelCarousel]), a series' episodes
+ * ([EpisodeCarousel]) or films like this one ([FilmCarousel]). From then on every arrow
  * moves within the controls: Up from the buttons to the line, Up again to the top. Sound and subtitles
  * open their choices in place, under their button. Only Back leaves, the innermost layer first.
  */
@@ -207,9 +208,8 @@ fun PlayerScreen(onExit: () -> Unit, /** Another film takes this one's place. */
     var panel by remember { mutableStateOf<Panel?>(null) }
     var focusTarget by remember { mutableStateOf<FocusRequester?>(null) }
     val buttons = remember { ControlFocus() }
-    // Where OK can also be held (not in a programme from its start) it acts on release: held, it opened the cards instead. Only a press seen going down counts.
+    // Where OK can also be held (not in a programme from its start) it acts on release: held, it opens the cards instead ([onHoldOk]). Only a press seen going down counts.
     var okDown by remember { mutableStateOf(false) }
-    var okHeld by remember { mutableStateOf(false) }
     // A position picked on the progress line, not yet sought to: the bar shows it instead.
     var scrub by remember { mutableStateOf<Long?>(null) }
     var playing by remember { mutableStateOf(vm.player.isPlaying) }
@@ -386,11 +386,24 @@ fun PlayerScreen(onExit: () -> Unit, /** Another film takes this one's place. */
         state.series != null -> Panel.EPISODES
         else -> null
     }
+    // What a long OK opens; without a list to zap through there is nothing to choose from.
+    val heldCards = if (live) Panel.CHANNELS.takeIf { vm.zapChannels.isNotEmpty() } else vodCards
     Box(
         Modifier
             .fillMaxSize()
             .background(Color.Black)
             .focusRequester(focus)
+            // The same with or without the buttons: else a long OK on play paused. An open list or pop-up keeps its own OK.
+            .onHoldOk(
+                enabled = {
+                    heldCards != null && card == null && state.error == null && choice == null && !panel.isCards &&
+                        android.os.SystemClock.uptimeMillis() - cardGoneAt >= CARD_GRACE_MS
+                },
+            ) {
+                vm.userActive()
+                panel = heldCards
+                openControls(buttons.firstCard)
+            }
             // In the controls every key keeps the bar up; the buttons handle the keys themselves.
             .onPreviewKeyEvent { e ->
                 // Where Back comes as a key (Android 14 on the tv), focus would spend the first press
@@ -445,21 +458,15 @@ fun PlayerScreen(onExit: () -> Unit, /** Another film takes this one's place. */
                     }
                 }
                 val ok = code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER
-                // Live: OK on release opens the controls; held, the channels. Films and episodes: pause, or held the cards.
+                // On release, as it may be held ([onHoldOk]). Live: opens the controls. Films and episodes: pause.
                 if (ok && (live || vodCards != null)) {
                     vm.userActive()
                     if (e.type == KeyEventType.KeyDown) {
                         if (e.nativeKeyEvent.repeatCount == 0) {
                             okDown = android.os.SystemClock.uptimeMillis() - cardGoneAt >= CARD_GRACE_MS
-                            okHeld = false
-                        } else if (okDown && !okHeld) {
-                            okHeld = true
-                            // Without a list to zap through there is nothing to choose from.
-                            if (live && vm.zapChannels.isEmpty()) openControls(buttons.play)
-                            else { panel = if (live) Panel.CHANNELS else vodCards; openControls(buttons.firstCard) }
                         }
                     } else if (e.type == KeyEventType.KeyUp) {
-                        if (okDown && !okHeld) {
+                        if (okDown) {
                             // Pausing hands the keys to the controls, on play: OK again plays on.
                             val pausing = !live && vm.player.playWhenReady
                             if (!live) vm.togglePause()
@@ -976,11 +983,16 @@ private fun ScrubLine(fraction: Float, time: String, enabled: Boolean, onStep: (
             .focusProperties { canFocus = enabled }
             .onFocusChanged { focused = it.isFocused }
             .onKeyEvent { e ->
+                val code = e.key.nativeKeyCode
+                // On release, like the buttons: held, OK opens the cards.
+                if (code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER) {
+                    if (e.type == KeyEventType.KeyUp) onPick()
+                    return@onKeyEvent true
+                }
                 if (e.type != KeyEventType.KeyDown) return@onKeyEvent false
-                when (e.key.nativeKeyCode) {
+                when (code) {
                     KeyEvent.KEYCODE_DPAD_LEFT -> { onStep(false, e.nativeKeyEvent.repeatCount); true }
                     KeyEvent.KEYCODE_DPAD_RIGHT -> { onStep(true, e.nativeKeyEvent.repeatCount); true }
-                    KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> { onPick(); true }
                     else -> false
                 }
             }
