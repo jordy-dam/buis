@@ -138,7 +138,7 @@ object XtreamParser {
             seriesId = seriesId,
             season = season,
             number = number,
-            title = o.str("title") ?: "Aflevering $number",
+            title = o.str("title")?.let(::episodeTitle) ?: "Aflevering $number",
             containerExtension = o.str("container_extension") ?: DEFAULT_EXTENSION,
             plot = info.str("plot"),
             imageUrl = info.url("movie_image"),
@@ -146,6 +146,12 @@ object XtreamParser {
             quality = PictureQuality.of(info),
         )
     }
+
+    /** "MULTI | Person of Interest - S01E01 - Pilot" is "Pilot"; null when nothing follows the code. */
+    internal fun episodeTitle(raw: String): String? =
+        (episodeCode.find(raw)?.let { raw.substring(it.range.last + 1) } ?: raw).trim().ifEmpty { null }
+
+    private val episodeCode = Regex("""\bS\d{1,2}\s?E\d{1,4}\b[\s\-–:|.]*""", RegexOption.IGNORE_CASE)
 
     fun shortEpg(root: JsonElement): List<EpgEntry> {
         val listings = root.asObjectOrNull()?.get("epg_listings") as? JsonArray ?: return emptyList()

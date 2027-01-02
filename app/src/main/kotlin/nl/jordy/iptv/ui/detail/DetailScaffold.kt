@@ -69,10 +69,14 @@ fun DetailScaffold(
                 Column(Modifier.width(820.dp), verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 14.dp)) {
                     Text(title, style = if (compact) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.displaySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     if (facts.isNotEmpty() || services.isNotEmpty() || quality != null) Row(verticalAlignment = Alignment.CenterVertically) {
+                        // One line, always: the longest fact (the genres) gives way, or the last one wraps per letter and pushes the episodes off the screen.
+                        val longest = facts.indices.maxByOrNull { facts[it].length }
                         services.forEach {
                             Text(
                                 it,
                                 style = MaterialTheme.typography.titleMedium,
+                                maxLines = 1,
+                                softWrap = false,
                                 modifier = Modifier.padding(end = 10.dp).background(SurfaceColor, RoundedCornerShape(6.dp)).padding(horizontal = 10.dp, vertical = 3.dp),
                             )
                         }
@@ -81,11 +85,18 @@ fun DetailScaffold(
                             Spacer(Modifier.width(12.dp))
                         }
                         facts.forEachIndexed { i, f ->
-                            if (i > 0) Text("   ·   ", style = MaterialTheme.typography.titleMedium, color = TextSecondary)
+                            if (i > 0) Text("   ·   ", maxLines = 1, softWrap = false, style = MaterialTheme.typography.titleMedium, color = TextSecondary)
                             if (f.startsWith(RATING_MARK)) {
                                 androidx.tv.material3.Icon(Icons.Filled.Star, contentDescription = "Beoordeling", tint = TextSecondary, modifier = Modifier.padding(end = 4.dp).size(18.dp))
                             }
-                            Text(f.removePrefix(RATING_MARK), style = MaterialTheme.typography.titleMedium, color = TextSecondary)
+                            Text(
+                                f.removePrefix(RATING_MARK),
+                                style = MaterialTheme.typography.titleMedium,
+                                color = TextSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = if (i == longest) Modifier.weight(1f, fill = false) else Modifier,
+                            )
                         }
                     }
                     plot?.let { Text(it, style = MaterialTheme.typography.bodyLarge, maxLines = if (compact) 2 else 5, overflow = TextOverflow.Ellipsis) }

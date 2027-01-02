@@ -1263,8 +1263,9 @@ class PlayerViewModel @Inject constructor(
 
     // Afspeelkwaliteit
 
-    /** What played until now goes into Instellingen → Kijken → Afspeelkwaliteit, and a new measurement starts. */
-    private fun qualityEnd() {
+    /** What played until now goes into Instellingen → Kijken → Afspeelkwaliteit, and a new measurement starts.
+     *  Also on Home: Android may close BUIS after that, and the evening that stalled would be missing. */
+    fun qualityEnd() {
         val format = player.videoFormat
         meter.session(System.currentTimeMillis(), isLive, format?.height?.coerceAtLeast(0) ?: 0, format?.frameRate ?: 0f, quality.wired())?.let(quality::record)
         meter = PlaybackMeter()

@@ -27,13 +27,14 @@ object PlaybackQuality {
         val bad = sessions.filter { it.verdict != Verdict.GOOD }
         if (bad.isEmpty()) return "Laatste ${sessions.size} keer: liep goed."
         val cause = bad.groupingBy { it.verdict }.eachCount().maxBy { it.value }.key
-        return "Haperde ${bad.size} van de laatste ${sessions.size} keer. ${explain(cause)}"
+        return "Haperde ${bad.size} van de laatste ${sessions.size} keer. ${explain(cause, bad.first { it.verdict == cause }.wired)}"
     }
 
-    fun explain(v: Verdict) = when (v) {
+    /** On a cable the wifi can't be it. */
+    fun explain(v: Verdict, wired: Boolean) = when (v) {
         Verdict.GOOD -> "Liep goed."
         Verdict.DEVICE -> "Dit apparaat houdt het beeld niet bij: kies een versie in lagere kwaliteit."
-        Verdict.SLOW_STREAM -> "De stream komt te traag binnen: wifi of provider."
+        Verdict.SLOW_STREAM -> if (wired) "De stream komt te traag binnen: provider of internet." else "De stream komt te traag binnen: wifi of provider."
         Verdict.INTERRUPTIONS -> "Korte onderbrekingen in de verbinding."
     }
 

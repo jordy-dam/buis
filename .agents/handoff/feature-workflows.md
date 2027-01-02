@@ -1,9 +1,9 @@
 # Handoff — feature work
 
 ---
-session_date: 2027-01-01
+session_date: 2027-01-02
 tool: Claude Code
-session_focus: Picture quality on the detail screen, missing film posters repaired, unseen titles in the screensaver; on both tvs.
+session_focus: Series detail screen repaired (Person of Interest), stills borrowed between versions, playback measurements kept on Home; on both tvs.
 status: open
 claimed_by: ""
 ---
@@ -15,14 +15,24 @@ versionCode 3 / 0.3.0, DB schema 38. Decisions: `.agents/decisions/`. Everything
 
 | Tv | Address | BUIS Vibe |
 |---|---|---|
-| Living room, TCL (Android 14, wired) | `192.168.68.98`, MAC `d0:65:b3:b1:4c:82` | release of 2027-01-01 16:17 |
+| Living room, TCL (Android 14, wired) | `192.168.68.98`, MAC `d0:65:b3:b1:4c:82` | release of 2027-01-02 13:05 |
 | Bedroom, Google TV Streamer | `192.168.68.100` | the same APK (equal checksum), not opened there |
 | Yasper, Chromecast HD | `192.168.68.104` | release of 2026-12-31 15:03 |
 
-Addresses move: find a tv with `adb mdns services` or a scan of port 5555. The 16:17 APK holds the same code as
-this commit, but was built before it, so Instellingen → Versie shows an older hash.
+Addresses move: find a tv with `adb mdns services` or a scan of port 5555. The 13:05 APK holds the same code as
+the 2 January commits, but was built before them, so Instellingen → Versie shows an older hash.
 
 ## State
+
+**Series detail (2 Jan):** the facts stay on one line (the genres give way), episodes without a picture borrow it from another
+version by season and number (`borrowStills`), and "MULTI | Series - S01E01 - Pilot" reads "Pilot". Seen on the living-room tv
+with all three versions of Person of Interest.
+
+**Live stutter, bedroom tv, 1 Jan 22:53-23:15, cause open:** sound gone for 28 s (22:55) and 20 s (22:59), no dropped frames;
+the stream was opened again each time, a zap or a lost line can't be told apart. Afspeelkwaliteit now also keeps what played
+when leaving with Home. Next: read its lines of 1 January around 23:00 on that tv.
+
+**Long OK with the buttons showing** opens the cards too, instead of pausing (`onHoldOk`): unit tests only, not seen on a tv.
 
 **Posters at Films:** the provider's film list now has no usable poster link for many films (cause at the provider; what it
 sends exactly was not looked at). The grid takes the link from the film's details and keeps it. Seen in the living room on
@@ -31,7 +41,7 @@ Verder kijken and "Voor jou" do the same, and a sync no longer empties a poster 
 the living-room tv; Zoeken and Favorieten on the emulator with the mock (two in three films without a link).
 "Leer mijn smaak" takes films without a link too and looks up the round's posters at its start: seen on the emulator with
 no poster in the whole catalog. That and the deadlock fix in own guides and calendars are installed
-on the bedroom tv (not looked at there), not yet in the living room: Netflix was playing.
+on both tvs, not looked at there yet.
 
 **Picture quality (27cd642):** label in front of the year on the detail screen. On the living-room tv 3 of 3 series show it
 (SD, SD, 1080p), 0 of 6 films: no size came with those and their names say nothing.
@@ -62,7 +72,7 @@ and on the TCL: about 50 frames per second, no visible jumps.
 **Yasper's tv:** Vibe offers "Overnemen van BUIS"; Jordy still has to press it. That wifi only receives 1-3 Mbit/s, so judge
 no stutter there until it is on a cable.
 
-**Last completed step:** the 16:41 release on the bedroom tv with `install -r`; the living room still has the 16:17 one; Films and the titles seen in the living room.
+**Last completed step:** the release of 2 January 13:05 on both tvs with `install -r`; not opened in the bedroom.
 
 **Mid-flight:** nothing.
 

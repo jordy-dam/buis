@@ -113,6 +113,7 @@ class SeriesDetailViewModel @Inject constructor(
                 series.value = db.catalog().series(id) ?: s
                 info.value = library.refreshSeries(id)
                 loading.value = false
+                library.borrowStills(id, rows.map { it.seriesId } - id)
             }
         }
     }

@@ -92,12 +92,32 @@ class LibraryRepository @Inject constructor(
         // An empty answer is a hiccup of the provider: the episodes known stay.
         if (info.episodes.isEmpty()) return info
         db.withTransaction {
+            // A picture borrowed from another version ([borrowStills]) stays.
+            val known = db.episodes().ofSeries(seriesId).associate { it.episodeId to it.imageUrl }
             db.episodes().deleteForSeries(seriesId)
             db.episodes().upsert(info.episodes.map {
-                EpisodeEntity(it.episodeId, seriesId, it.season, it.number, it.title, it.containerExtension, it.plot, it.imageUrl, it.durationSecs)
+                EpisodeEntity(it.episodeId, seriesId, it.season, it.number, it.title, it.containerExtension, it.plot, it.imageUrl ?: known[it.episodeId], it.durationSecs)
             })
         }
         return info
+    }
+
+    /**
+     * Some versions of a series come without pictures of the episodes while another has them: the same
+     * season and number there is the same episode. Asks the [others] one by one until nothing is missing.
+     */
+    suspend fun borrowStills(seriesId: Int, others: List<Int>) {
+        for (other in others) {
+            if (db.episodes().ofSeries(seriesId).none { it.imageUrl == null }) return
+            if (db.episodes().ofSeries(other).none { it.imageUrl != null }) refreshSeries(other)
+            val stills = db.episodes().ofSeries(other).filter { it.imageUrl != null }.associate { (it.season to it.number) to it.imageUrl }
+            db.withTransaction {
+                db.episodes().upsert(
+                    db.episodes().ofSeries(seriesId).filter { it.imageUrl == null }
+                        .mapNotNull { e -> stills[e.season to e.number]?.let { e.copy(imageUrl = it) } },
+                )
+            }
+        }
     }
 
     /**

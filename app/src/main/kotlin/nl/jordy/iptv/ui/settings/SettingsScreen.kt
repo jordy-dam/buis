@@ -896,7 +896,7 @@ private fun PlaybackQualityDialog(sessions: List<PlaybackSession>, onDismiss: ()
             if (sessions.isEmpty()) Text(PlaybackQuality.summary(sessions), style = MaterialTheme.typography.bodyLarge)
             sessions.take(6).forEach {
                 Column {
-                    Text("${time.format(Instant.ofEpochMilli(it.at))} · ${PlaybackQuality.explain(it.verdict)}", style = MaterialTheme.typography.bodyMedium)
+                    Text("${time.format(Instant.ofEpochMilli(it.at))} · ${PlaybackQuality.explain(it.verdict, it.wired)}", style = MaterialTheme.typography.bodyMedium)
                     Text(PlaybackQuality.line(it), style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                 }
             }

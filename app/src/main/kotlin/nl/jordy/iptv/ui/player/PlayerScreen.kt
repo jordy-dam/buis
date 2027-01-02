@@ -337,7 +337,7 @@ fun PlayerScreen(onExit: () -> Unit, /** Another film takes this one's place. */
     DisposableEffect(lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_STOP -> { vm.cancelBreak(); vm.saveNow(); vm.player.pause() }
+                Lifecycle.Event.ON_STOP -> { vm.cancelBreak(); vm.saveNow(); vm.qualityEnd(); vm.player.pause() }
                 Lifecycle.Event.ON_START -> if (vm.isLive) vm.resumeLive()
                 else -> Unit
             }
